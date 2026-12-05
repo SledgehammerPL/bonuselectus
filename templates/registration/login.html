@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Logowanie — {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<section class="auth-panel">
+  <p class="eyebrow">Głosowanie rankingowe</p>
+  <h1 class="auth-brand">{{ SITE_NAME_LEAD }} <em>{{ SITE_NAME_EMPH }}</em></h1>
+  <p class="lede">Zaloguj się emailem, aby zobaczyć mapę swojego okręgu i oddać głos metodą Schulzego.</p>
+
+  <form method="post" class="auth-form" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="flash flash-error">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <label class="field">
+      <span>Email</span>
+      {{ form.username }}
+      {% if form.username.errors %}
+      <span class="field-error">{{ form.username.errors.0 }}</span>
+      {% endif %}
+    </label>
+    <label class="field">
+      <span>Hasło</span>
+      {{ form.password }}
+      {% if form.password.errors %}
+      <span class="field-error">{{ form.password.errors.0 }}</span>
+      {% endif %}
+    </label>
+    <button type="submit" class="btn btn-primary btn-block">Wejdź do panelu</button>
+  </form>
+  <p class="hint auth-alt"><a href="{% url 'password_reset' %}">Nie pamiętam hasła</a></p>
+  <p class="hint auth-alt">Nie masz konta? <a href="{% url 'register' %}">Zarejestruj się</a></p>
+  <p class="hint">Konto demo: <code>demo@bonuselectus.local</code> / <code>demo1234</code></p>
+</section>
+{% endblock %}

@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+
+{% block title %}Wyniki — {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<section class="results-hero">
+  <p class="eyebrow">Metoda Schulzego · beatpath</p>
+  <h1>Wyniki</h1>
+  <p class="lede">
+    Wybierz terytorium. Kraj — wybory wspólne dla wszystkich (np. prezydent).
+    Województwo — Sejm, Senat, PE i sejmik w tym województwie.
+    Powiat — rada powiatu. Gmina — rada gminy oraz wójt/burmistrz/prezydent.
+  </p>
+</section>
+
+<section class="results-layout">
+  <aside class="results-filters">
+    <h2 class="results-nav-title">Terytorium</h2>
+    <form method="get" class="filter-form" id="results-filter-form">
+      <label class="field">
+        <span>Kraj</span>
+        <select name="country" id="results-country">
+          {% for c in countries %}
+          <option value="{{ c.pk }}" {% if selected_country and selected_country.pk == c.pk %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Województwo</span>
+        <select name="voivodeship" id="results-voivodeship">
+          <option value="">— tylko kraj —</option>
+          {% for v in voivodeships %}
+          <option value="{{ v.pk }}" {% if selected_voivodeship and selected_voivodeship.pk == v.pk %}selected{% endif %}>{{ v.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Powiat / miasto</span>
+        <select name="county" id="results-county" {% if not selected_voivodeship %}disabled{% endif %}>
+          <option value="">— cały obszar woj. —</option>
+          {% for u in counties %}
+          <option value="{{ u.pk }}" {% if selected_county and selected_county.pk == u.pk %}selected{% endif %}>
+            {% if u.kind == "municipality" %}m. {% endif %}{{ u.name }}
+          </option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Gmina</span>
+        <select name="municipality" id="results-municipality" {% if not municipalities %}disabled{% endif %}>
+          <option value="">— cały powiat —</option>
+          {% for m in municipalities %}
+          <option value="{{ m.pk }}" {% if selected_municipality and selected_municipality.pk == m.pk %}selected{% endif %}>{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </form>
+
+    {% if selected_unit %}
+    <p class="results-level-hint">
+      Poziom: <strong>{{ level_label }}</strong>
+      <br>{{ selected_unit.get_kind_display }}: {{ selected_unit.name }}
+    </p>
+    {% endif %}
+
+    <h2 class="results-nav-title results-nav-districts">Okręgi</h2>
+    {% if district_groups %}
+    <ul class="office-list compact results-district-nav">
+      {% for group in district_groups %}
+      <li class="results-office-group">
+        <p class="results-office-name">{{ group.office.name }}</p>
+        <ul class="results-district-sublist">
+          {% for d in group.districts %}
+          <li class="office-row {% if selected_district and selected_district.pk == d.pk %}is-active{% endif %}">
+            <div class="office-meta">
+              <h3>{{ d.name }}</h3>
+              <p class="office-scope">{{ d.seats_count }} mand.</p>
+            </div>
+            <a class="btn {% if selected_district and selected_district.pk == d.pk %}btn-primary{% else %}btn-secondary{% endif %}"
+               href="?country={{ selected_country.pk }}{% if selected_voivodeship %}&voivodeship={{ selected_voivodeship.pk }}{% endif %}{% if selected_county %}&county={{ selected_county.pk }}{% endif %}{% if selected_municipality %}&municipality={{ selected_municipality.pk }}{% endif %}&district={{ d.slug }}">
+              {% if selected_district and selected_district.pk == d.pk %}Wybrane{% else %}Wynik{% endif %}
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Brak okręgów na tym poziomie dla wybranego terytorium.</p>
+    {% endif %}
+  </aside>
+
+  <div class="results-main">
+    {% if selected_district and result %}
+    <section class="result-panel">
+      <header class="section-head">
+        <h2>{{ selected_district.office.name }}</h2>
+        <p>
+          Okręg: <strong>{{ selected_district.name }}</strong>
+          · Mandaty: <strong>{{ seats_count }}</strong>
+        </p>
+      </header>
+
+      <div class="turnout-card">
+        <div class="turnout-meta">
+          <strong>Frekwencja</strong>
+          <span>{{ turnout.ballots }} / {{ turnout.eligible_voters }} głosów uprawnionych</span>
+        </div>
+        <div class="turnout-bar" role="progressbar"
+             aria-valuemin="0" aria-valuemax="100"
+             aria-valuenow="{{ turnout.percent }}">
+          <div class="turnout-fill" style="width: {{ turnout.percent }}%"></div>
+        </div>
+        <span class="turnout-pct">{{ turnout.percent }}%</span>
+      </div>
+
+      <h3 class="results-subhead">Wybrani (pierwsze {{ seats_count }} miejsc)</h3>
+      <div class="table-wrap">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Miejsce</th>
+              <th>Kandydat</th>
+              <th>1. preferencje</th>
+              <th>Wygrane Schulzego</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in elected_rows %}
+            <tr class="is-winner js-candidate-tip" data-id="{{ row.user_id }}">
+              <td>{{ row.place }}{% if row.is_tied_at_threshold %}*{% endif %}</td>
+              <td>{{ row.name }}</td>
+              <td>{{ row.first_preferences }}</td>
+              <td>{{ row.schulze_wins }}</td>
+              <td><span class="status status-done">{{ row.status }}</span></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5">Brak wybranych (za mało głosów / kandydatów).</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="results-subhead">Pozostali kandydaci</h3>
+      <div class="table-wrap">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Miejsce</th>
+              <th>Kandydat</th>
+              <th>1. preferencje</th>
+              <th>Wygrane Schulzego</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in remaining_rows %}
+            <tr class="js-candidate-tip" data-id="{{ row.user_id }}">
+              <td>{{ row.place }}{% if row.is_tied_at_threshold %}*{% endif %}</td>
+              <td>{{ row.name }}</td>
+              <td>{{ row.first_preferences }}</td>
+              <td>{{ row.schulze_wins }}</td>
+              <td><span class="status status-pending">{{ row.status }}</span></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5">Wszyscy kandydaci uzyskali mandat.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">* Remis na progu mandatowym (równa siła ścieżek p[A,B] = p[B,A]).</p>
+
+      {% if pairwise_csv_url %}
+      <p class="results-download">
+        <a class="btn btn-ghost btn-sm" href="{{ pairwise_csv_url }}">
+          Pobierz macierz pojedynków (CSV)
+        </a>
+      </p>
+      {% endif %}
+    </section>
+    {% elif districts %}
+    <p class="empty">Wybierz okręg z listy po lewej, aby zobaczyć wynik Schulzego.</p>
+    {% else %}
+    <p class="empty">Ustaw terytorium po lewej — pojawią się okręgi na tym poziomie.</p>
+    {% endif %}
+  </div>
+</section>
+
+{% if elected_rows or remaining_rows %}
+{{ elected_rows|json_script:"results-elected-data" }}
+{{ remaining_rows|json_script:"results-remaining-data" }}
+<div
+  id="candidate-tooltip"
+  class="candidate-tooltip"
+  hidden
+  role="tooltip"
+  aria-hidden="true"
+>
+  <div class="candidate-tooltip-card">
+    <div class="candidate-tooltip-photo" aria-hidden="true">
+      <div class="candidate-tooltip-photo-mock">Brak zdjęcia</div>
+    </div>
+    <div class="candidate-tooltip-content">
+      <div class="candidate-tooltip-name"></div>
+      <div class="candidate-tooltip-meta"></div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('results-filter-form');
+    if (form) {
+      const country = document.getElementById('results-country');
+      const voi = document.getElementById('results-voivodeship');
+      const county = document.getElementById('results-county');
+      const muni = document.getElementById('results-municipality');
+
+      const submitCleared = (keep) => {
+        if (!keep.voi && voi) voi.value = '';
+        if (!keep.county && county) county.value = '';
+        if (!keep.muni && muni) muni.value = '';
+        form.submit();
+      };
+
+      if (country) country.addEventListener('change', () => submitCleared({}));
+      if (voi) voi.addEventListener('change', () => submitCleared({ voi: true }));
+      if (county) {
+        county.addEventListener('change', () => submitCleared({ voi: true, county: true }));
+      }
+      if (muni) muni.addEventListener('change', () => form.submit());
+    }
+
+    if (window.BonusElectusCandidateTooltip) {
+      const byId = {};
+      ['results-elected-data', 'results-remaining-data'].forEach((id) => {
+        const node = document.getElementById(id);
+        if (!node) return;
+        JSON.parse(node.textContent).forEach((row) => {
+          if (row.user_id == null) return;
+          byId[String(row.user_id)] = {
+            id: row.user_id,
+            name: row.name || '',
+            birth_date: row.birth_date || null,
+            municipality: row.municipality || null,
+          };
+        });
+      });
+      const panel = document.querySelector('.results-main');
+      if (panel && Object.keys(byId).length) {
+        window.BonusElectusCandidateTooltip.init({
+          byId,
+          gap: 22,
+          roots: [{ root: panel, itemSelector: '.js-candidate-tip' }],
+        });
+      }
+    }
+  });
+</script>
+{% endblock %}

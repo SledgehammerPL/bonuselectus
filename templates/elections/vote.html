@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block title %}{{ district.office.name }} — {{ district.name }}{% endblock %}
+
+{% block content %}
+<section class="vote-panel vote-panel-wide">
+  <p class="eyebrow">
+    <a href="{% url 'dashboard' %}">← Panel</a>
+    {% with units=district.territorial_units.all %}
+    {% if units %}
+    · {% for u in units %}{% if not forloop.first %}, {% endif %}{{ u.get_kind_display }}: {{ u.name }}{% endfor %}
+    {% endif %}
+    {% endwith %}
+    · mandaty: {{ district.seats_count }}
+    · min. wiek: {{ district.office.min_age }}
+  </p>
+  <h1>{{ office.name }}</h1>
+  <p class="lede"><strong>{{ district.name }}</strong>{% if office.description %} — {{ office.description }}{% endif %}</p>
+
+  <div class="vote-explain">
+    <p>
+      Osoby dodane do Twojego rankingu (miejsca 1, 2, 3…) wygrywają ze wszystkimi
+      pozostałymi uprawnionymi w tym okręgu. Pozostali są traktowani jako
+      zremisowani na ostatnim miejscu.
+    </p>
+  </div>
+
+  <div class="ac-panel" id="candidate-search-panel" data-search-url="{{ search_url }}">
+    <p class="ac-label">Dodaj kandydata</p>
+    <div class="ac-filters">
+      <label class="ac-field">
+        <span>Imię</span>
+        <input type="search" id="candidate-ac-first" class="ac-input"
+               placeholder="Imię" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="ac-field">
+        <span>Drugie</span>
+        <input type="search" id="candidate-ac-second" class="ac-input"
+               placeholder="2. imię" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="ac-field">
+        <span>Nazwisko</span>
+        <input type="search" id="candidate-ac-last" class="ac-input"
+               placeholder="Nazwisko" autocomplete="off" spellcheck="false"
+               role="combobox" aria-autocomplete="list"
+               aria-controls="candidate-pool" aria-expanded="false">
+      </label>
+      <label class="ac-field ac-field-birth">
+        <span>Data ur.</span>
+        <input type="date" id="candidate-ac-birth" class="ac-input" autocomplete="off">
+      </label>
+    </div>
+    <div class="ac-combobox ac-combobox-below">
+      <ul id="candidate-pool" class="ac-list" role="listbox" hidden></ul>
+    </div>
+    <div class="ac-actions">
+      {% if can_self_nominate %}
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-add-self">
+        Dodaj mnie
+      </button>
+      {% endif %}
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-request-candidate"
+              aria-expanded="false" aria-controls="candidate-request-panel">
+        Zgłoś kandydata
+      </button>
+    </div>
+    <p class="ac-status" id="candidate-search-status" aria-live="polite">
+      Podaj min. 3 znaki w dowolnym polu — np. samo imię „Marek”.
+      Kolejne pola zawężają wyniki.
+    </p>
+  </div>
+
+  <div
+    id="candidate-tooltip"
+    class="candidate-tooltip"
+    hidden
+    role="tooltip"
+    aria-hidden="true"
+  >
+    <div class="candidate-tooltip-card">
+      <div class="candidate-tooltip-photo" aria-hidden="true">
+        <div class="candidate-tooltip-photo-mock">Brak zdjęcia</div>
+      </div>
+      <div class="candidate-tooltip-content">
+        <div class="candidate-tooltip-name"></div>
+        <div class="candidate-tooltip-meta"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="candidate-request-panel" id="candidate-request-panel" hidden>
+    <h2>Zgłoś kandydata</h2>
+    <p class="hint">
+      Jeśli osoby nie ma w wyszukiwaniu, zgłoś ją tutaj. Utworzymy niezatwierdzony profil —
+      administrator uzupełni dane i zatwierdzi, wtedy pojawi się w rankingach.
+    </p>
+    <form method="post" action="{% url 'request_candidate' district.slug %}" class="candidate-request-form">
+      {% csrf_token %}
+      <div class="candidate-request-grid">
+        <label class="field">
+          <span>{{ candidate_request_form.first_name.label }}</span>
+          {{ candidate_request_form.first_name }}
+        </label>
+        <label class="field">
+          <span>{{ candidate_request_form.second_name.label }}</span>
+          {{ candidate_request_form.second_name }}
+        </label>
+        <label class="field">
+          <span>{{ candidate_request_form.last_name.label }}</span>
+          {{ candidate_request_form.last_name }}
+        </label>
+        <label class="field candidate-request-birth">
+          <span>{{ candidate_request_form.birth_date.label }}</span>
+          {{ candidate_request_form.birth_date }}
+        </label>
+      </div>
+      <label class="field">
+        <span>{{ candidate_request_form.note.label }}</span>
+        {{ candidate_request_form.note }}
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Zgłoś kandydata</button>
+        <button type="button" class="btn btn-ghost" id="btn-cancel-request">Anuluj</button>
+      </div>
+    </form>
+  </section>
+
+  <form method="post" id="ranking-form" class="ranking-form ballot-builder">
+    {% csrf_token %}
+
+    <section class="ballot-col ballot-rank ballot-rank-solo" aria-label="Mój ranking">
+      <header class="ballot-col-head">
+        <h2>Mój ranking</h2>
+        <p class="hint">Przeciągnij, aby zmienić kolejność. 1 = najwyższa preferencja.</p>
+      </header>
+      <ol id="candidate-list" class="candidate-list" data-sortable>
+        {% for u in ranked_users %}
+        <li class="candidate-item" data-id="{{ u.pk }}">
+          <span class="rank-num" aria-hidden="true"></span>
+          <span class="drag-handle" title="Przeciągnij" aria-hidden="true">⋮⋮</span>
+          <div class="candidate-body">
+            <strong>{% if u.voter_profile %}{{ u.voter_profile.full_name }}{% else %}{{ u.get_full_name|default:u.email }}{% endif %}</strong>
+            {% with profile=u.voter_profile %}
+            {% with gmina=profile.residence_municipality_name %}
+            {% if profile.birth_date or gmina %}
+            <span class="candidate-committee">{% if profile.birth_date %}ur. {{ profile.birth_date|date:"Y-m-d" }}{% endif %}{% if profile.birth_date and gmina %} · {% endif %}{% if gmina %}zam. {{ gmina }}{% endif %}</span>
+            {% endif %}
+            {% endwith %}
+            {% endwith %}
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm js-remove-rank" title="Usuń z rankingu">Usuń</button>
+          <input type="hidden" name="ranked_user_ids" value="{{ u.pk }}">
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="empty rank-empty-msg" {% if ranked_users %}hidden{% endif %}>
+        Ranking jest pusty — wyszukaj kandydatów powyżej i dodaj ich tutaj.
+      </p>
+    </section>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary" id="btn-submit-ballot">
+        {% if is_update %}Zapisz zmianę głosu{% else %}Oddaj głos{% endif %}
+      </button>
+      <a href="{% url 'dashboard' %}" class="btn btn-ghost">Anuluj</a>
+    </div>
+  </form>
+
+  {% if is_update %}
+  <form method="post" action="{% url 'clear_ballot' district.slug %}" class="danger-zone"
+        onsubmit="return confirm('Na pewno usunąć oddany głos?');">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger-ghost">Usuń głos</button>
+  </form>
+  {% endif %}
+</section>
+
+{{ ranked_payload|json_script:"ranked-data" }}
+{{ self_payload|json_script:"self-data" }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    let ballotApi = null;
+    if (window.BonusElectusBallot) {
+      const panel = document.getElementById('candidate-search-panel');
+      ballotApi = window.BonusElectusBallot.init({
+        form: document.getElementById('ranking-form'),
+        pool: document.getElementById('candidate-pool'),
+        rankList: document.getElementById('candidate-list'),
+        statusEl: document.getElementById('candidate-search-status'),
+        firstEl: document.getElementById('candidate-ac-first'),
+        secondEl: document.getElementById('candidate-ac-second'),
+        lastEl: document.getElementById('candidate-ac-last'),
+        birthEl: document.getElementById('candidate-ac-birth'),
+        searchUrl: panel ? panel.dataset.searchUrl : '',
+        ranked: JSON.parse(document.getElementById('ranked-data').textContent),
+      });
+    }
+
+    const reqPanel = document.getElementById('candidate-request-panel');
+    const reqBtn = document.getElementById('btn-request-candidate');
+    const cancelBtn = document.getElementById('btn-cancel-request');
+    const toggleReq = (open) => {
+      if (!reqPanel || !reqBtn) return;
+      reqPanel.hidden = !open;
+      reqBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    if (reqBtn) reqBtn.addEventListener('click', () => toggleReq(reqPanel.hidden));
+    if (cancelBtn) cancelBtn.addEventListener('click', () => toggleReq(false));
+
+    const addSelf = document.getElementById('btn-add-self');
+    if (addSelf && ballotApi) {
+      addSelf.addEventListener('click', () => {
+        const selfEl = document.getElementById('self-data');
+        if (!selfEl) return;
+        ballotApi.addCandidate(JSON.parse(selfEl.textContent));
+      });
+    }
+  });
+</script>
+{% endblock %}

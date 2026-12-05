@@ -1,0 +1,55 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20260729g">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <div class="page-bg" aria-hidden="true"></div>
+  <header class="site-header">
+    <a class="brand" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}">
+      <span class="brand-mark">{{ SITE_MARK }}</span>
+      <span class="brand-text">{{ SITE_NAME_LEAD }} <em>{{ SITE_NAME_EMPH }}</em></span>
+    </a>
+    <nav class="site-nav">
+      <a class="nav-link" href="{% url 'results' %}">Wyniki</a>
+      {% if user.is_authenticated %}
+      <a class="nav-link" href="{% url 'dashboard' %}">Panel</a>
+      <a class="nav-link" href="{% url 'profile' %}">Profil</a>
+      <a class="nav-link" href="{% url 'change_station' %}">Komisja</a>
+      <span class="nav-user">{% if user.voter_profile %}{{ user.voter_profile.full_name }}{% else %}{% firstof user.get_full_name user.email user.pk %}{% endif %}</span>
+      <form method="post" action="{% url 'logout' %}" class="inline-form">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-ghost">Wyloguj</button>
+      </form>
+      {% else %}
+      <a class="nav-link" href="{% url 'register' %}">Rejestracja</a>
+      <a class="btn btn-primary" href="{% url 'login' %}">Zaloguj</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  {% if messages %}
+  <div class="flash-stack">
+    {% for message in messages %}
+    <div class="flash flash-{{ message.tags|default:'info' }}">{{ message }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <main class="site-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <script src="{% static 'js/app.js' %}?v=20261205a"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>
