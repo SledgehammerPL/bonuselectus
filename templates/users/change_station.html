@@ -29,6 +29,7 @@
         data-current-id="{{ current_station_id|default:'' }}">
     {% csrf_token %}
     <input type="hidden" name="station_id" id="station-id-input" value="">
+    <input type="hidden" name="area_id" id="area-id-input" value="">
 
     <label class="field">
       <span>Województwo</span>
@@ -59,6 +60,14 @@
       <select id="select-station" disabled>
         <option value="">— wybierz gminę —</option>
       </select>
+    </label>
+
+    <label class="field" id="field-area" hidden>
+      <span>Okręg do rady gminy</span>
+      <select id="select-area" disabled>
+        <option value="">— wybierz komisję —</option>
+      </select>
+      <p class="hint">Ta komisja obejmuje kilka jednomandatowych okręgów. Głosujesz tylko w tym, w którym mieszkasz.</p>
     </label>
 
     <p class="hint" id="station-address"></p>
@@ -100,6 +109,9 @@
     const muniSel = document.getElementById('select-municipality');
     const stationSel = document.getElementById('select-station');
     const stationInput = document.getElementById('station-id-input');
+    const fieldArea = document.getElementById('field-area');
+    const areaSel = document.getElementById('select-area');
+    const areaInput = document.getElementById('area-id-input');
     const addressEl = document.getElementById('station-address');
     const statusEl = document.getElementById('station-load-status');
     const openBtn = document.getElementById('btn-open-confirm');
@@ -129,8 +141,50 @@
 
     function clearStation() {
       stationInput.value = '';
+      areaInput.value = '';
       addressEl.textContent = '';
+      fieldArea.hidden = true;
+      resetSelect(areaSel, '— wybierz komisję —', true);
       openBtn.disabled = true;
+    }
+
+    function selectedStation() {
+      const unitId = muniField.hidden ? countySel.value : muniSel.value;
+      const stations = stationCache[unitId] || [];
+      return stations.find((x) => String(x.id) === stationSel.value) || null;
+    }
+
+    function syncArea(station) {
+      const areas = (station && station.areas) || [];
+      if (areas.length > 1) {
+        fieldArea.hidden = false;
+        fillOptions(areaSel, areas, '— wybierz okręg —');
+        areaSel.disabled = false;
+        if (path.area_id && areas.some((a) => String(a.id) === String(path.area_id))) {
+          areaSel.value = String(path.area_id);
+        }
+        areaInput.value = areaSel.value;
+        return;
+      }
+      fieldArea.hidden = true;
+      resetSelect(areaSel, '—', true);
+      areaInput.value = areas.length === 1 ? String(areas[0].id) : '';
+    }
+
+    function refreshOpenBtn(station) {
+      if (!station) {
+        openBtn.disabled = true;
+        return;
+      }
+      const areas = station.areas || [];
+      const needsArea = areas.length > 1;
+      const areaChosen = !needsArea || !!areaSel.value;
+      const sameStation = currentId && Number(station.id) === Number(currentId);
+      const chosenArea = needsArea ? areaSel.value : (areas[0] ? String(areas[0].id) : '');
+      const sameArea = path.area_id
+        ? String(path.area_id) === String(chosenArea || '')
+        : !needsArea;
+      openBtn.disabled = !areaChosen || (sameStation && sameArea);
     }
 
     function setStatus(text) {
@@ -253,18 +307,26 @@
     });
 
     stationSel.addEventListener('change', () => {
-      const unitId = muniField.hidden ? countySel.value : muniSel.value;
-      const stations = stationCache[unitId] || [];
-      const s = stations.find((x) => String(x.id) === stationSel.value);
+      const s = selectedStation();
       stationInput.value = s ? s.id : '';
       addressEl.textContent = s ? s.address : '';
-      openBtn.disabled = !s || (currentId && Number(s.id) === Number(currentId));
+      syncArea(s);
+      refreshOpenBtn(s);
+    });
+
+    areaSel.addEventListener('change', () => {
+      areaInput.value = areaSel.value;
+      refreshOpenBtn(selectedStation());
     });
 
     openBtn.addEventListener('click', async () => {
       const id = stationInput.value;
       if (!id) return;
-      const res = await fetch(`${previewUrl}?station_id=${encodeURIComponent(id)}`);
+      const area = areaInput.value;
+      const areaQuery = area ? `&area_id=${encodeURIComponent(area)}` : '';
+      const res = await fetch(
+        `${previewUrl}?station_id=${encodeURIComponent(id)}${areaQuery}`
+      );
       if (!res.ok) return;
       const data = await res.json();
       if (data.same_station) return;

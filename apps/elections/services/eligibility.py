@@ -73,6 +73,19 @@ class DistrictVoteStatus:
 OfficeVoteStatus = DistrictVoteStatus
 
 
+def precinct_needs_council_choice(unit: TerritorialUnit | None) -> bool:
+    """
+    Obwód obejmuje kilka okręgów rady gminy, a wyborca stoi na całym obwodzie
+    zamiast na jednym z nich.
+    """
+    if unit is None or unit.kind != TerritorialUnit.Kind.PRECINCT:
+        return False
+    return unit.children.filter(
+        kind=TerritorialUnit.Kind.PRECINCT,
+        electoral_districts__office__slug="radny-gminy",
+    ).exists()
+
+
 def get_voter_profile(user) -> VoterProfile | None:
     if not user.is_authenticated:
         return None

@@ -5,7 +5,7 @@ Public site: https://bonuselectus.org
 
 import sys
 from pathlib import Path
-from .loggers import LOGGING
+
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -13,6 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SITE_NAME = "Bonus Electus"
 SITE_MARK = "BE"
 SITE_DOMAIN = "bonuselectus.org"
+SITE_ID = 1
 
 # Allow clean imports of apps from apps/<name>/ (e.g. `import elections`).
 APPS_DIR = BASE_DIR / "apps"
@@ -35,6 +36,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.sites",
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.google",
     # Local apps (importable as top-level packages via APPS_DIR on sys.path)
     "geo",
     "elections",
@@ -47,6 +53,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -77,7 +84,9 @@ DATABASES = {
 }
 
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
+    },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -107,6 +116,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTHENTICATION_BACKENDS = [
     "users.backends.EmailAuthBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
 ]
 
 LOGIN_URL = "login"
@@ -131,4 +141,3 @@ DEFAULT_FROM_EMAIL = env(
     default="noreply@sp.devel.b6a.pl",
 )
 SERVER_EMAIL = env("SERVER_EMAIL", default=DEFAULT_FROM_EMAIL)
-
