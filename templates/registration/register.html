@@ -36,6 +36,7 @@
     </label>
     <button type="submit" class="btn btn-primary btn-block">Załóż konto</button>
   </form>
+  {% include "registration/_google_button.html" with label="Zarejestruj się przez Google" %}
   <p class="hint auth-alt">Masz już konto? <a href="{% url 'login' %}">Zaloguj się</a></p>
 </section>
 {% endblock %}

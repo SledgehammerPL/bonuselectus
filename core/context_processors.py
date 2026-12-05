@@ -12,4 +12,7 @@ def site(request):
         "SITE_NAME_EMPH": emph or lead,
         "SITE_MARK": settings.SITE_MARK,
         "SITE_DOMAIN": settings.SITE_DOMAIN,
+        "GOOGLE_LOGIN_ENABLED": bool(
+            settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET
+        ),
     }

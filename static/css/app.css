@@ -275,6 +275,39 @@ h2 {
   margin-top: 1.5rem;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 1rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.btn-google {
+  background: #fff;
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgba(20, 32, 27, 0.06);
+}
+
+.btn-google:hover {
+  background: #f7faf8;
+  border-color: rgba(20, 32, 27, 0.22);
+}
+
+.google-mark {
+  flex: none;
+}
+
 .field {
   display: grid;
   gap: 0.35rem;

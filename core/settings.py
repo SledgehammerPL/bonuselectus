@@ -123,6 +123,34 @@ LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
 
+# Logowanie emailem zostaje w naszych widokach. Allauth obsługuje tylko Google.
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*"]
+ACCOUNT_UNIQUE_EMAIL = True
+ACCOUNT_EMAIL_VERIFICATION = "optional"
+SOCIALACCOUNT_ADAPTER = "users.adapters.SocialAccountAdapter"
+# Istniejące konto z tym samym, potwierdzonym emailem loguje się przez Google
+# i dostaje podpięte konto społecznościowe.
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
+
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
+GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
+_google_provider: dict = {
+    "SCOPE": ["profile", "email"],
+    "AUTH_PARAMS": {"access_type": "online"},
+    "OAUTH_PKCE_ENABLED": True,
+    "EMAIL_AUTHENTICATION": True,
+}
+if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET:
+    _google_provider["APPS"] = [
+        {
+            "client_id": GOOGLE_CLIENT_ID,
+            "secret": GOOGLE_CLIENT_SECRET,
+            "key": "",
+        }
+    ]
+SOCIALACCOUNT_PROVIDERS = {"google": _google_provider}
+
 # Email — lokalny Postfix wymaga STARTTLS, często ze self-signed certem.
 # Zawsze users.mail.EmailBackend (obsługa EMAIL_SSL_VERIFY).
 EMAIL_BACKEND = "users.mail.EmailBackend"

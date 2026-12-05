@@ -336,3 +336,138 @@ class DemoPasswordLockTests(TestCase):
         form.save()
         self.demo.refresh_from_db()
         self.assertTrue(self.demo.check_password("demo1234"))
+
+
+def _session_request():
+    from django.contrib.sessions.middleware import SessionMiddleware
+    from django.test import RequestFactory
+
+    request = RequestFactory().get("/")
+    SessionMiddleware(lambda req: None).process_request(request)
+    request.session.save()
+    return request
+
+
+_GOOGLE_PROVIDER = {
+    "google": {
+        "APPS": [{"client_id": "test-client", "secret": "test-secret", "key": ""}],
+        "SCOPE": ["profile", "email"],
+        "EMAIL_AUTHENTICATION": True,
+    }
+}
+
+
+class GoogleAuthTests(TestCase):
+    def test_buttons_hidden_without_credentials(self):
+        with self.settings(GOOGLE_CLIENT_ID="", GOOGLE_CLIENT_SECRET=""):
+            login = self.client.get(reverse("login"))
+            register = self.client.get(reverse("register"))
+        self.assertNotContains(login, "Zaloguj się przez Google")
+        self.assertNotContains(register, "Zarejestruj się przez Google")
+
+    def test_buttons_shown_when_configured(self):
+        with self.settings(
+            GOOGLE_CLIENT_ID="test-client",
+            GOOGLE_CLIENT_SECRET="test-secret",
+            SOCIALACCOUNT_PROVIDERS=_GOOGLE_PROVIDER,
+        ):
+            login = self.client.get(reverse("login"))
+            register = self.client.get(reverse("register"))
+        self.assertContains(login, "Zaloguj się przez Google")
+        self.assertContains(login, "/accounts/google/login/")
+        self.assertContains(register, "Zarejestruj się przez Google")
+        self.assertContains(register, "/accounts/google/login/")
+
+    def test_google_signup_creates_voter_profile(self):
+        from allauth.account.models import EmailAddress
+        from allauth.socialaccount.models import SocialAccount, SocialLogin
+
+        from users.adapters import SocialAccountAdapter
+
+        user = User(email="Nowy@Example.com", first_name="Ala", last_name="Kot")
+        sociallogin = SocialLogin(
+            user=user,
+            account=SocialAccount(provider="google", uid="g-new"),
+            email_addresses=[
+                EmailAddress(email="Nowy@Example.com", verified=True, primary=True)
+            ],
+        )
+        adapter = SocialAccountAdapter()
+        request = _session_request()
+        adapter.populate_user(
+            request,
+            sociallogin,
+            {
+                "email": "Nowy@Example.com",
+                "first_name": "Ala",
+                "last_name": "Kot",
+            },
+        )
+        saved = adapter.save_user(request, sociallogin)
+        saved.refresh_from_db()
+        self.assertEqual(saved.email, "nowy@example.com")
+        self.assertEqual(saved.username, f"u{saved.pk}")
+        self.assertTrue(saved.is_active)
+        self.assertFalse(saved.has_usable_password())
+        self.assertTrue(VoterProfile.objects.filter(user=saved, is_approved=False).exists())
+        self.assertTrue(
+            EmailAddress.objects.filter(
+                user=saved, email="nowy@example.com", verified=True
+            ).exists()
+        )
+
+    def test_google_login_keeps_password_of_active_user(self):
+        from allauth.account.models import EmailAddress
+        from allauth.socialaccount.models import SocialAccount, SocialLogin
+
+        from users.adapters import SocialAccountAdapter
+
+        user = User.objects.create_user(
+            username="tmp-active",
+            email="aktywny@example.com",
+            password="haslo-zostaje",
+            is_active=True,
+        )
+        sociallogin = SocialLogin(
+            user=user,
+            account=SocialAccount(provider="google", uid="g-active"),
+            email_addresses=[
+                EmailAddress(email="aktywny@example.com", verified=True, primary=True)
+            ],
+        )
+        SocialAccountAdapter().pre_social_login(_session_request(), sociallogin)
+        user.refresh_from_db()
+        self.assertEqual(user.username, f"u{user.pk}")
+        self.assertTrue(user.check_password("haslo-zostaje"))
+        self.assertTrue(
+            EmailAddress.objects.filter(
+                user=user, email="aktywny@example.com", verified=True
+            ).exists()
+        )
+        self.assertTrue(VoterProfile.objects.filter(user=user).exists())
+
+    def test_google_login_activates_unverified_user_without_marking_email(self):
+        from allauth.account.models import EmailAddress
+        from allauth.socialaccount.models import SocialAccount, SocialLogin
+
+        from users.adapters import SocialAccountAdapter
+
+        user = User.objects.create_user(
+            username="tmp-pending",
+            email="oczekuje@example.com",
+            password="haslo-atakujacego",
+            is_active=False,
+        )
+        sociallogin = SocialLogin(
+            user=user,
+            account=SocialAccount(provider="google", uid="g-pending"),
+            email_addresses=[
+                EmailAddress(email="oczekuje@example.com", verified=True, primary=True)
+            ],
+        )
+        SocialAccountAdapter().pre_social_login(_session_request(), sociallogin)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password("haslo-atakujacego"))
+        self.assertFalse(EmailAddress.objects.filter(user=user).exists())
+        self.assertTrue(VoterProfile.objects.filter(user=user).exists())

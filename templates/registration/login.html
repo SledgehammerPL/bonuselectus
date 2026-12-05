@@ -6,7 +6,7 @@
 <section class="auth-panel">
   <p class="eyebrow">Głosowanie rankingowe</p>
   <h1 class="auth-brand">{{ SITE_NAME_LEAD }} <em>{{ SITE_NAME_EMPH }}</em></h1>
-  <p class="lede">Zaloguj się emailem, aby zobaczyć mapę swojego okręgu i oddać głos metodą Schulzego.</p>
+  <p class="lede">Zaloguj się emailem lub kontem Google, aby zobaczyć mapę swojego okręgu i oddać głos metodą Schulzego.</p>
 
   <form method="post" class="auth-form" novalidate>
     {% csrf_token %}
@@ -29,6 +29,7 @@
     </label>
     <button type="submit" class="btn btn-primary btn-block">Wejdź do panelu</button>
   </form>
+  {% include "registration/_google_button.html" with label="Zaloguj się przez Google" %}
   <p class="hint auth-alt"><a href="{% url 'password_reset' %}">Nie pamiętam hasła</a></p>
   <p class="hint auth-alt">Nie masz konta? <a href="{% url 'register' %}">Zarejestruj się</a></p>
   <p class="hint auth-alt"><a href="{% url 'manifest' %}">Czym jest Bonus Electus?</a></p>
