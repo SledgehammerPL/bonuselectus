@@ -28,6 +28,9 @@ SECRET_KEY = env("SECRET_KEY", default="django-insecure-change-me-in-production"
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+# Cloudflare kończy TLS. Bez tego build_absolute_uri() zwraca http://
+# i Google odrzuca OAuth (redirect_uri_mismatch).
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -128,6 +131,11 @@ ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*"]
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_EMAIL_VERIFICATION = "optional"
+# Allauth i tak podmienia schemat na https, gdy Django nadal widzi http.
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = env(
+    "ACCOUNT_DEFAULT_HTTP_PROTOCOL",
+    default="http" if DEBUG else "https",
+)
 SOCIALACCOUNT_ADAPTER = "users.adapters.SocialAccountAdapter"
 # Istniejące konto z tym samym, potwierdzonym emailem loguje się przez Google
 # i dostaje podpięte konto społecznościowe.
