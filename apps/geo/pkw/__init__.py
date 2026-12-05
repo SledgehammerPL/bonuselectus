@@ -60,7 +60,7 @@ def fetch_source(key: str, cache_dir: Path | None = None, *, force: bool = False
     if dest.exists() and dest.stat().st_size > 1000 and not force:
         return dest
     url = PKW_BASE + rel
-    req = Request(url, headers={"User-Agent": "SelectioPositiva/1.0 (PKW import)"})
+    req = Request(url, headers={"User-Agent": "BonusElectus/1.0 (PKW import)"})
     with urlopen(req, timeout=300) as resp:
         dest.write_bytes(resp.read())
     return dest

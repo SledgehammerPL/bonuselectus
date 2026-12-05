@@ -21,7 +21,7 @@ class EmailAuthenticationForm(AuthenticationForm):
         max_length=254,
         widget=forms.TextInput(
             attrs={
-                "placeholder": "demo@selectio.local",
+                "placeholder": "demo@bonuselectus.local",
                 "autocomplete": "email",
                 "inputmode": "email",
             }

@@ -288,7 +288,7 @@ def register(request: HttpRequest) -> HttpResponse:
 
             connection = get_connection(backend="users.mail.EmailBackend")
             send_mail(
-                subject="Selectio Positiva — potwierdź rejestrację",
+                subject=f"{settings.SITE_NAME} — potwierdź rejestrację",
                 message=(
                     "Witaj!\n\n"
                     "Kliknij link, aby aktywować konto:\n"

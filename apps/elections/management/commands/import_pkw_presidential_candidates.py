@@ -133,7 +133,7 @@ class Command(BaseCommand):
             email_slug = slugify(
                 f"{cand.first_name}-{cand.last_name}", allow_unicode=False
             ) or _strip_diacritics(cand.last_name).lower()
-            email = f"prezydent2025.{email_slug}@selectio.local"
+            email = f"prezydent2025.{email_slug}@bonuselectus.local"
 
             unit_label = str(unit) if unit else "(brak jednostki)"
             self.stdout.write(

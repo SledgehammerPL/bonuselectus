@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Logowanie — Selectio Positiva{% endblock %}
+{% block title %}Logowanie — {{ SITE_NAME }}{% endblock %}
 
 {% block content %}
 <section class="auth-panel">
   <p class="eyebrow">Głosowanie rankingowe</p>
-  <h1 class="auth-brand">Selectio <em>Positiva</em></h1>
+  <h1 class="auth-brand">{{ SITE_NAME_LEAD }} <em>{{ SITE_NAME_EMPH }}</em></h1>
   <p class="lede">Zaloguj się emailem, aby zobaczyć mapę swojego okręgu i oddać głos metodą Schulzego.</p>
 
   <form method="post" class="auth-form" novalidate>
@@ -31,6 +31,6 @@
   </form>
   <p class="hint auth-alt"><a href="{% url 'password_reset' %}">Nie pamiętam hasła</a></p>
   <p class="hint auth-alt">Nie masz konta? <a href="{% url 'register' %}">Zarejestruj się</a></p>
-  <p class="hint">Konto demo: <code>demo@selectio.local</code> / <code>demo1234</code></p>
+  <p class="hint">Konto demo: <code>demo@bonuselectus.local</code> / <code>demo1234</code></p>
 </section>
 {% endblock %}

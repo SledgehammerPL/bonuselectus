@@ -183,9 +183,9 @@
 <script>
   document.addEventListener('DOMContentLoaded', () => {
     let ballotApi = null;
-    if (window.SelectioBallot) {
+    if (window.BonusElectusBallot) {
       const panel = document.getElementById('candidate-search-panel');
-      ballotApi = window.SelectioBallot.init({
+      ballotApi = window.BonusElectusBallot.init({
         form: document.getElementById('ranking-form'),
         pool: document.getElementById('candidate-pool'),
         rankList: document.getElementById('candidate-list'),

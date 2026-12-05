@@ -1,5 +1,6 @@
 """
-Django settings for SelectioPositiva (Schulze ranking elections).
+Django settings for Bonus Electus (Schulze ranking elections).
+Public site: https://bonuselectus.org
 """
 
 import sys
@@ -8,6 +9,10 @@ from .loggers import LOGGING
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+SITE_NAME = "Bonus Electus"
+SITE_MARK = "BE"
+SITE_DOMAIN = "bonuselectus.org"
 
 # Allow clean imports of apps from apps/<name>/ (e.g. `import elections`).
 APPS_DIR = BASE_DIR / "apps"
@@ -58,6 +63,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "core.context_processors.site",
             ],
         },
     },
@@ -119,6 +125,7 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 # False = nie weryfikuj certyfikatu TLS (localhost / self-signed Postfix).
 EMAIL_SSL_VERIFY = env.bool("EMAIL_SSL_VERIFY", default=False)
 # Adres FROM musi mieć domenę akceptowaną przez Postfix (nie *.local).
+# Docelowo noreply@bonuselectus.org, gdy poczta tę domenę akceptuje.
 DEFAULT_FROM_EMAIL = env(
     "DEFAULT_FROM_EMAIL",
     default="noreply@sp.devel.b6a.pl",

@@ -11,22 +11,22 @@ urlpatterns = [
     ),
     path(
         "password-reset/",
-        password_reset.SpPasswordResetView.as_view(),
+        password_reset.BePasswordResetView.as_view(),
         name="password_reset",
     ),
     path(
         "password-reset/done/",
-        password_reset.SpPasswordResetDoneView.as_view(),
+        password_reset.BePasswordResetDoneView.as_view(),
         name="password_reset_done",
     ),
     path(
         "password-reset/<uidb64>/<token>/",
-        password_reset.SpPasswordResetConfirmView.as_view(),
+        password_reset.BePasswordResetConfirmView.as_view(),
         name="password_reset_confirm",
     ),
     path(
         "password-reset/complete/",
-        password_reset.SpPasswordResetCompleteView.as_view(),
+        password_reset.BePasswordResetCompleteView.as_view(),
         name="password_reset_complete",
     ),
     path("settings/profile/", views.profile, name="profile"),

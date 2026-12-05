@@ -46,7 +46,7 @@ def _make_user(label: str, station: PollingStation, birth_year: int = 1985) -> U
     from users.services.accounts import ensure_user
 
     digit_tail = abs(hash(label)) % 100_000_000
-    email = f"{label}.{digit_tail}@selectio.test"
+    email = f"{label}.{digit_tail}@bonuselectus.test"
     return ensure_user(
         email=email,
         password="x",
@@ -184,7 +184,7 @@ class EligibilityByHierarchyTests(TestCase):
         from users.services.accounts import ensure_user
 
         user = ensure_user(
-            email="bez.obwodu@selectio.test",
+            email="bez.obwodu@bonuselectus.test",
             password="x",
             first_name="Bez",
             last_name="Obwodu",

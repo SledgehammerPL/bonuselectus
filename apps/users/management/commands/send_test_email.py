@@ -68,7 +68,7 @@ class Command(BaseCommand):
                 fail_silently=False,
             )
             sent = send_mail(
-                subject="Selectio Positiva — test SMTP",
+                subject=f"{settings.SITE_NAME} — test SMTP",
                 message=(
                     "To jest testowy email z manage.py send_test_email.\n"
                     f"Host: {settings.EMAIL_HOST}:{settings.EMAIL_PORT}\n"
@@ -114,7 +114,7 @@ class Command(BaseCommand):
                 mail = EmailMessage()
                 mail["From"] = from_email
                 mail["To"] = to
-                mail["Subject"] = "Selectio Positiva — raw SMTP test"
+                mail["Subject"] = f"{settings.SITE_NAME} — raw SMTP test"
                 mail.set_content("Test surowego SMTP (smtplib).")
 
                 refused = smtp.send_message(mail)
