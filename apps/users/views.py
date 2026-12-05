@@ -17,6 +17,7 @@ from geo.models import PollingStation, TerritorialUnit
 from users.services.station_change import (
     change_user_polling_station,
     preview_station_change,
+    voting_unit_for_station,
 )
 
 
@@ -31,7 +32,19 @@ def _unit_payload(unit: TerritorialUnit, *, has_children: bool) -> dict:
     }
 
 
-def _station_payload(station: PollingStation, *, current_id: int | None = None) -> dict:
+def _area_sort_key(unit: TerritorialUnit) -> tuple:
+    parts = unit.name.split()
+    if len(parts) >= 2 and parts[0] == "Okręg" and parts[1].isdigit():
+        return (0, int(parts[1]), unit.name)
+    return (1, 0, unit.name)
+
+
+def _station_payload(
+    station: PollingStation,
+    *,
+    current_id: int | None = None,
+    areas: list[TerritorialUnit] | None = None,
+) -> dict:
     label = str(station)
     if current_id and station.pk == current_id:
         label = f"{label} (aktualna)"
@@ -41,17 +54,14 @@ def _station_payload(station: PollingStation, *, current_id: int | None = None) 
         "name": station.name,
         "address": station.address,
         "label": label,
+        "areas": [{"id": area.pk, "label": area.name} for area in (areas or [])],
     }
 
 
 def _representative_station(precinct: TerritorialUnit | None) -> PollingStation | None:
     if precinct is None:
         return None
-    return (
-        PollingStation.objects.filter(precinct=precinct)
-        .order_by("number", "pk")
-        .first()
-    )
+    return precinct.polling_station()
 
 
 def _current_path(profile) -> dict | None:
@@ -64,12 +74,16 @@ def _current_path(profile) -> dict | None:
     ancestors = unit.get_ancestors(include_self=True)
     by_kind = {u.kind: u.pk for u in ancestors}
     station = _representative_station(unit)
+    area_id = None
+    if station is not None and unit.pk != station.precinct_id:
+        area_id = unit.pk
     return {
         "voivodeship_id": by_kind.get(TerritorialUnit.Kind.VOIVODESHIP),
         "county_id": by_kind.get(TerritorialUnit.Kind.COUNTY),
         "municipality_id": by_kind.get(TerritorialUnit.Kind.MUNICIPALITY),
         "station_id": station.pk if station else None,
         "precinct_id": unit.pk,
+        "area_id": area_id,
     }
 
 
@@ -92,15 +106,24 @@ def change_station(request: HttpRequest) -> HttpResponse:
         if new_station.precinct_id is None:
             messages.error(request, "Wybrana komisja nie ma przypisanego obwodu.")
             return redirect("change_station")
+        area_raw = request.POST.get("area_id", "").strip()
+        area_id = int(area_raw) if area_raw.isdigit() else None
+        try:
+            unit = voting_unit_for_station(new_station, area_id)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return redirect("change_station")
         if (
             profile
             and profile.territorial_unit_id
-            and profile.territorial_unit_id == new_station.precinct_id
+            and profile.territorial_unit_id == unit.pk
         ):
             messages.info(request, "To już Twój aktualny obwód wyborczy.")
             return redirect("dashboard")
 
-        result = change_user_polling_station(request.user, new_station)
+        result = change_user_polling_station(
+            request.user, new_station, area_id=area_id
+        )
         prev = result.previous_station
         request.session["station_change_summary"] = {
             "previous": str(prev) if prev else str(result.previous_precinct or "—"),
@@ -215,14 +238,36 @@ def station_unit_stations(request: HttpRequest) -> JsonResponse | HttpResponseBa
     else:
         qs = PollingStation.objects.none()
 
-    qs = qs.order_by("number", "name").only("id", "code", "name", "address", "number")
+    qs = qs.order_by("number", "name").only(
+        "id", "code", "name", "address", "number", "precinct_id"
+    )
+    stations = list(qs)
+    precinct_ids = [s.precinct_id for s in stations if s.precinct_id]
+    slices_by_parent: dict[int, list[TerritorialUnit]] = {}
+    if precinct_ids:
+        for area in (
+            TerritorialUnit.objects.filter(
+                parent_id__in=precinct_ids,
+                kind=TerritorialUnit.Kind.PRECINCT,
+                electoral_districts__office__slug="radny-gminy",
+            )
+            .distinct()
+        ):
+            slices_by_parent.setdefault(area.parent_id, []).append(area)
     profile = get_voter_profile(request.user)
     current_station = _representative_station(
         profile.territorial_unit if profile else None
     )
     current_id = current_station.pk if current_station else None
-    stations = [_station_payload(s, current_id=current_id) for s in qs]
-    return JsonResponse({"unit_id": unit.pk, "stations": stations})
+    payload = []
+    for station in stations:
+        areas = sorted(
+            slices_by_parent.get(station.precinct_id, []), key=_area_sort_key
+        )
+        payload.append(
+            _station_payload(station, current_id=current_id, areas=areas)
+        )
+    return JsonResponse({"unit_id": unit.pk, "stations": payload})
 
 
 @login_required
@@ -236,7 +281,12 @@ def preview_station_change_api(
     station = get_object_or_404(
         PollingStation.objects.select_related("precinct"), pk=int(raw_id)
     )
-    preview = preview_station_change(request.user, station)
+    area_raw = (request.GET.get("area_id") or "").strip()
+    area_id = int(area_raw) if area_raw.isdigit() else None
+    try:
+        preview = preview_station_change(request.user, station, area_id=area_id)
+    except ValueError as exc:
+        return HttpResponseBadRequest(str(exc))
     same = bool(
         preview.current_precinct
         and preview.current_precinct.pk == preview.new_precinct.pk

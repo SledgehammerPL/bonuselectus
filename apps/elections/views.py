@@ -213,16 +213,14 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     station_summary = request.session.pop("station_change_summary", None)
 
     display_station = None
+    needs_council_area = False
     if profile is not None and profile.territorial_unit_id:
         unit = profile.territorial_unit
         if unit.kind == TerritorialUnit.Kind.PRECINCT:
-            from geo.models import PollingStation
+            display_station = unit.polling_station()
+            from elections.services.eligibility import precinct_needs_council_choice
 
-            display_station = (
-                PollingStation.objects.filter(precinct=unit)
-                .order_by("number", "pk")
-                .first()
-            )
+            needs_council_area = precinct_needs_council_choice(unit)
 
     return render(
         request,
@@ -234,6 +232,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             "ballot_counts": ballot_counts,
             "voided_ballots": voided_ballots,
             "station_summary": station_summary,
+            "needs_council_area": needs_council_area,
         },
     )
 

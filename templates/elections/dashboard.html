@@ -9,12 +9,19 @@
     <h1>Panel głosowania</h1>
     {% if profile and profile.can_vote %}
     <p class="lede">
-      Obwód <strong>{{ profile.territorial_unit }}</strong>
+      <strong>{{ profile.territorial_unit.name }}</strong>
       {% if display_station %}
       · komisja: {{ display_station.name }} ({{ display_station.code }})
       {% endif %}
       · <a href="{% url 'change_station' %}">Zmień obwód</a>
     </p>
+    {% if needs_council_area %}
+    <p class="lede warn">
+      Ta komisja obsługuje kilka jednomandatowych okręgów rady gminy.
+      Wybierz okręg, w którym mieszkasz — głosujesz tylko na jednego radnego.
+      <a href="{% url 'change_station' %}">Wybierz okręg</a>
+    </p>
+    {% endif %}
     <div class="ballot-summary-strip">
       <span>Głosy aktywne: <strong>{{ ballot_counts.active }}</strong></span>
       <span>Głosy zawieszone/unieważnione: <strong>{{ ballot_counts.voided }}</strong></span>

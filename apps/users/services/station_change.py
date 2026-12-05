@@ -42,11 +42,7 @@ class StationChangePreview:
         """Komisja reprezentująca aktualny obwód (do UI)."""
         if self.current_precinct is None:
             return None
-        return (
-            PollingStation.objects.filter(precinct=self.current_precinct)
-            .order_by("number", "pk")
-            .first()
-        )
+        return self.current_precinct.polling_station()
 
 
 @dataclass
@@ -63,11 +59,7 @@ class StationChangeResult:
     def previous_station(self) -> PollingStation | None:
         if self.previous_precinct is None:
             return None
-        return (
-            PollingStation.objects.filter(precinct=self.previous_precinct)
-            .order_by("number", "pk")
-            .first()
-        )
+        return self.previous_precinct.polling_station()
 
     @property
     def voided_offices(self) -> list[ElectoralDistrict]:
@@ -78,15 +70,48 @@ class StationChangeResult:
         return self.restored_districts
 
 
+def council_slices(precinct: TerritorialUnit):
+    return TerritorialUnit.objects.filter(
+        parent=precinct,
+        kind=TerritorialUnit.Kind.PRECINCT,
+        electoral_districts__office__slug="radny-gminy",
+    ).distinct()
+
+
+def voting_unit_for_station(
+    station: PollingStation, area_id: int | None
+) -> TerritorialUnit:
+    """
+    Obwód zapisywany w profilu.
+
+    Komisja z jednym okręgiem rady gminy → jej obwód.
+    Komisja z kilkoma jednomandatowymi okręgami → wybrany węzeł okręgu.
+    """
+    if station.precinct_id is None:
+        raise ValueError("Komisja nie ma przypisanego obwodu.")
+    precinct = station.precinct
+    slices = {u.pk: u for u in council_slices(precinct)}
+    if not slices:
+        return precinct
+    if area_id is None:
+        if len(slices) == 1:
+            return next(iter(slices.values()))
+        raise ValueError("Wybierz okręg do rady gminy — ta komisja obsługuje kilka.")
+    unit = slices.get(area_id)
+    if unit is None:
+        raise ValueError("Wybrany okręg nie należy do tej komisji.")
+    return unit
+
+
 def preview_station_change(
     user: AbstractBaseUser,
     new_station: PollingStation,
+    *,
+    area_id: int | None = None,
 ) -> StationChangePreview:
-    if new_station.precinct_id is None:
-        raise ValueError("Komisja nie ma przypisanego obwodu.")
     profile = get_voter_profile(user)
     current = profile.territorial_unit if profile else None
-    new_precinct = new_station.precinct
+    new_precinct = voting_unit_for_station(new_station, area_id)
 
     new_eligible_ids = set(
         get_eligible_districts(precinct=new_precinct, only_open=False).values_list(
@@ -126,11 +151,11 @@ def preview_station_change(
 def change_user_polling_station(
     user: AbstractBaseUser,
     new_station: PollingStation,
+    *,
+    area_id: int | None = None,
 ) -> StationChangeResult:
-    """UI wybiera komisję; w modelu zapisujemy tylko obwód (precinct)."""
-    if new_station.precinct_id is None:
-        raise ValueError("Komisja nie ma przypisanego obwodu.")
-    new_precinct = new_station.precinct
+    """UI wybiera komisję; w modelu zapisujemy obwód albo jeden okręg rady gminy."""
+    new_precinct = voting_unit_for_station(new_station, area_id)
 
     profile = get_voter_profile(user)
     if profile is None:

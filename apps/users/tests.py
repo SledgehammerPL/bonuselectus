@@ -9,7 +9,10 @@ from elections.services import get_eligible_districts
 from elections.services.eligibility import user_may_run_in_district
 from elections.services.results import compute_district_schulze
 from geo.models import PollingStation, TerritorialLevel, TerritorialUnit
-from users.services.station_change import change_user_polling_station
+from users.services.station_change import (
+    change_user_polling_station,
+    voting_unit_for_station,
+)
 
 User = get_user_model()
 
@@ -205,6 +208,65 @@ class EligibilityByHierarchyTests(TestCase):
         user = _make_user("eh_cand_block", self.station_waw)
         precinct = user.voter_profile.territorial_unit
         self.assertFalse(user_may_run_in_district(precinct, self.district_local))
+
+
+class CouncilOkregChoiceTests(TestCase):
+    def setUp(self):
+        h = _make_hierarchy("rg")
+        self.precinct = h["precinct"]
+        self.gmina = h["gmina"]
+        self.station = _make_station("021702-1", self.precinct)
+        office = Office.objects.create(name="Radny gminy", slug="radny-gminy", min_age=18)
+        wojt = Office.objects.create(name="Wójt", slug="rg-wojt", min_age=18)
+        self.d1 = ElectoralDistrict.objects.create(
+            office=office, name="okręg 1", slug="rg-okreg-1", seats_count=1
+        )
+        self.d2 = ElectoralDistrict.objects.create(
+            office=office, name="okręg 2", slug="rg-okreg-2", seats_count=1
+        )
+        self.wojt = ElectoralDistrict.objects.create(
+            office=wojt, name="wójt", slug="rg-wojt-d", seats_count=1
+        )
+        self.slice1 = TerritorialUnit.objects.create(
+            name="Okręg 1 — wieś Podgaj",
+            slug="obwod-021702-1-okreg-1",
+            kind=TerritorialUnit.Kind.PRECINCT,
+            parent=self.precinct,
+        )
+        self.slice2 = TerritorialUnit.objects.create(
+            name="Okręg 4 — wieś Karczyn",
+            slug="obwod-021702-1-okreg-4",
+            kind=TerritorialUnit.Kind.PRECINCT,
+            parent=self.precinct,
+        )
+        self.d1.territorial_units.add(self.slice1)
+        self.d2.territorial_units.add(self.slice2)
+        self.wojt.territorial_units.add(self.gmina)
+
+    def test_slice_voter_gets_one_council_seat(self):
+        user = _make_user("podgaj", self.station)
+        profile = user.voter_profile
+        profile.territorial_unit = self.slice1
+        profile.save(update_fields=["territorial_unit"])
+        slugs = set(get_eligible_districts(user).values_list("slug", flat=True))
+        self.assertEqual(slugs, {"rg-okreg-1", "rg-wojt-d"})
+
+    def test_whole_precinct_does_not_open_every_okreg(self):
+        user = _make_user("caly-obwod", self.station)
+        slugs = set(get_eligible_districts(user).values_list("slug", flat=True))
+        self.assertEqual(slugs, {"rg-wojt-d"})
+
+    def test_station_change_requires_one_okreg(self):
+        user = _make_user("wybor", self.station)
+        with self.assertRaises(ValueError):
+            voting_unit_for_station(self.station, None)
+        change_user_polling_station(user, self.station, area_id=self.slice2.pk)
+        user.voter_profile.refresh_from_db()
+        self.assertEqual(user.voter_profile.territorial_unit_id, self.slice2.pk)
+        slugs = set(get_eligible_districts(user).values_list("slug", flat=True))
+        self.assertIn("rg-okreg-2", slugs)
+        self.assertNotIn("rg-okreg-1", slugs)
+        self.assertEqual(user.voter_profile.territorial_unit.polling_station().pk, self.station.pk)
 
 
 class DemoPasswordLockTests(TestCase):

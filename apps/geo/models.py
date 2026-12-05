@@ -90,6 +90,20 @@ class TerritorialUnit(models.Model):
         chain.reverse()
         return chain
 
+    def polling_station(self) -> "PollingStation | None":
+        """Komisja tego obwodu albo obwodu nadrzędnego (węzeł okręgu rady gminy)."""
+        current: TerritorialUnit | None = self
+        seen: set[int] = set()
+        while current is not None and current.pk not in seen:
+            seen.add(current.pk)
+            station = current.polling_stations.order_by("number", "pk").first()
+            if station is not None:
+                return station
+            if current.kind != self.Kind.PRECINCT:
+                return None
+            current = current.parent
+        return None
+
 
 class PollingStation(models.Model):
     """
