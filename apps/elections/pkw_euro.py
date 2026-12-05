@@ -54,4 +54,4 @@ def iter_euro_candidates(path: Path | None = None) -> Iterator[EuroCandidate]:
 
 def candidate_email(candidate: EuroCandidate, *, slug: str) -> str:
     """Unikalny email: okręg + slug (ten sam człowiek mógł startować w 2 okręgach)."""
-    return f"euro{ELECTION_YEAR}.{candidate.district_nr}.{slug}@selectio.local"
+    return f"euro{ELECTION_YEAR}.{candidate.district_nr}.{slug}@bonuselectus.local"

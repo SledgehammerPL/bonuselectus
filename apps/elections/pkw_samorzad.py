@@ -53,7 +53,7 @@ def candidate_email(candidate: SamorzadCandidate, slug: str) -> str:
         "wbp": "wbp",
     }[candidate.kind]
     return (
-        f"{prefix}{ELECTION_YEAR}.{candidate.area_key}.{slug}@selectio.local"
+        f"{prefix}{ELECTION_YEAR}.{candidate.area_key}.{slug}@bonuselectus.local"
     )
 
 

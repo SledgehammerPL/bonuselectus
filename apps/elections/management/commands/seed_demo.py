@@ -32,7 +32,7 @@ OFFICE_CONSTRAINTS = {
     "radny": (18, "municipality", "municipality"),
 }
 
-DEMO_EMAIL = "demo@selectio.local"
+DEMO_EMAIL = "demo@bonuselectus.local"
 
 # Slugi/kody tworzone kiedyś przez seed — do usunięcia przy obecności PKW.
 DEMO_UNIT_SLUGS = (
@@ -174,17 +174,17 @@ class Command(BaseCommand):
         # ── Użytkownicy demo na prawdziwych obwodach ─────────────────────────
         # (email, first_name, last_name, birth_date, station)
         candidates_data = [
-            ("anna.kowalska@selectio.local", "Anna", "Kowalska", date(1975, 3, 15), station),
-            ("jan.nowak@selectio.local", "Jan", "Nowak", date(1968, 7, 22), station),
-            ("piotr.wisniewski@selectio.local", "Piotr", "Wisniewski", date(1982, 1, 5), station),
-            ("maria.zielinska@selectio.local", "Maria", "Zielinska", date(1990, 11, 30), station),
-            ("ewa.maj@selectio.local", "Ewa", "Maj", date(1978, 6, 10), station),
-            ("tomasz.krol@selectio.local", "Tomasz", "Krol", date(1985, 9, 18), station),
-            ("barbara.lewandowska@selectio.local", "Barbara", "Lewandowska", date(1972, 4, 25), station),
-            ("hanna.nowicka@selectio.local", "Hanna", "Nowicka", date(1980, 2, 14), station_waw),
-            ("stefan.borkowski@selectio.local", "Stefan", "Borkowski", date(1965, 12, 3), station_waw),
-            ("julia.malinowska@selectio.local", "Julia", "Malinowska", date(1993, 8, 27), station_waw),
-            ("adam.warszawski@selectio.local", "Adam", "Warszawski", date(1977, 5, 9), station_waw),
+            ("anna.kowalska@bonuselectus.local", "Anna", "Kowalska", date(1975, 3, 15), station),
+            ("jan.nowak@bonuselectus.local", "Jan", "Nowak", date(1968, 7, 22), station),
+            ("piotr.wisniewski@bonuselectus.local", "Piotr", "Wisniewski", date(1982, 1, 5), station),
+            ("maria.zielinska@bonuselectus.local", "Maria", "Zielinska", date(1990, 11, 30), station),
+            ("ewa.maj@bonuselectus.local", "Ewa", "Maj", date(1978, 6, 10), station),
+            ("tomasz.krol@bonuselectus.local", "Tomasz", "Krol", date(1985, 9, 18), station),
+            ("barbara.lewandowska@bonuselectus.local", "Barbara", "Lewandowska", date(1972, 4, 25), station),
+            ("hanna.nowicka@bonuselectus.local", "Hanna", "Nowicka", date(1980, 2, 14), station_waw),
+            ("stefan.borkowski@bonuselectus.local", "Stefan", "Borkowski", date(1965, 12, 3), station_waw),
+            ("julia.malinowska@bonuselectus.local", "Julia", "Malinowska", date(1993, 8, 27), station_waw),
+            ("adam.warszawski@bonuselectus.local", "Adam", "Warszawski", date(1977, 5, 9), station_waw),
         ]
         for email, first_name, last_name, birth_date, st in candidates_data:
             ensure_user(

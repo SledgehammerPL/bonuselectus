@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Rejestracja — Selectio Positiva{% endblock %}
+{% block title %}Rejestracja — {{ SITE_NAME }}{% endblock %}
 
 {% block content %}
 <section class="auth-panel">
   <p class="eyebrow">Nowe konto</p>
-  <h1 class="auth-brand">Selectio <em>Positiva</em></h1>
+  <h1 class="auth-brand">{{ SITE_NAME_LEAD }} <em>{{ SITE_NAME_EMPH }}</em></h1>
   <p class="lede">Podaj email i hasło. Wyślemy link aktywacyjny na podany adres. Dane osobowe uzupełnisz później w profilu.</p>
 
   <form method="post" class="auth-form" novalidate>

@@ -10,7 +10,7 @@
     });
   }
 
-  window.SelectioCandidateTooltip = {
+  window.BonusElectusCandidateTooltip = {
     init(opts) {
       const tooltipEl =
         opts.tooltipEl || document.getElementById("candidate-tooltip");
@@ -107,7 +107,7 @@
     },
   };
 
-  window.SelectioRanking = {
+  window.BonusElectusRanking = {
     init(listEl) {
       if (!listEl || typeof Sortable === "undefined") return;
       renumber(listEl);
@@ -124,7 +124,7 @@
     },
   };
 
-  window.SelectioBallot = {
+  window.BonusElectusBallot = {
     init(opts) {
       const pool = opts.pool;
       const rankList = opts.rankList;
@@ -145,8 +145,8 @@
         byId[String(c.id)] = c;
       });
 
-      const tipApi = window.SelectioCandidateTooltip
-        ? window.SelectioCandidateTooltip.init({
+      const tipApi = window.BonusElectusCandidateTooltip
+        ? window.BonusElectusCandidateTooltip.init({
             byId,
             gap: 22,
             roots: [

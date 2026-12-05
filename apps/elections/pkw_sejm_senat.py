@@ -38,7 +38,7 @@ class ParliamentCandidate:
 def candidate_email(candidate: ParliamentCandidate, slug: str) -> str:
     return (
         f"{candidate.chamber}{ELECTION_YEAR}."
-        f"{candidate.district_nr}.{slug}@selectio.local"
+        f"{candidate.district_nr}.{slug}@bonuselectus.local"
     )
 
 

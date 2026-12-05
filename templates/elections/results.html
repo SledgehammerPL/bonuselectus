@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Wyniki — Selectio Positiva{% endblock %}
+{% block title %}Wyniki — {{ SITE_NAME }}{% endblock %}
 
 {% block content %}
 <section class="results-hero">
@@ -239,7 +239,7 @@
       if (muni) muni.addEventListener('change', () => form.submit());
     }
 
-    if (window.SelectioCandidateTooltip) {
+    if (window.BonusElectusCandidateTooltip) {
       const byId = {};
       ['results-elected-data', 'results-remaining-data'].forEach((id) => {
         const node = document.getElementById(id);
@@ -256,7 +256,7 @@
       });
       const panel = document.querySelector('.results-main');
       if (panel && Object.keys(byId).length) {
-        window.SelectioCandidateTooltip.init({
+        window.BonusElectusCandidateTooltip.init({
           byId,
           gap: 22,
           roots: [{ root: panel, itemSelector: '.js-candidate-tip' }],
