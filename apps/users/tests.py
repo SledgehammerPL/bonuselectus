@@ -1,5 +1,8 @@
+from datetime import date
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 
 from elections.models import Ballot, ElectoralDistrict, Office, VoterProfile
 from elections.services import get_eligible_districts
@@ -202,3 +205,72 @@ class EligibilityByHierarchyTests(TestCase):
         user = _make_user("eh_cand_block", self.station_waw)
         precinct = user.voter_profile.territorial_unit
         self.assertFalse(user_may_run_in_district(precinct, self.district_local))
+
+
+class DemoPasswordLockTests(TestCase):
+    def setUp(self):
+        from users.services.accounts import ensure_user
+
+        h = _make_hierarchy("dpw")
+        station = _make_station("DPW-1", h["precinct"])
+        self.demo = ensure_user(
+            email="demo@bonuselectus.local",
+            password="demo1234",
+            first_name="Anna",
+            last_name="Wyborcza",
+            birth_date=date(1990, 5, 12),
+            territorial_unit=station.precinct,
+            is_approved=True,
+        )
+        self.regular = ensure_user(
+            email="jan@example.com",
+            password="stare-haslo",
+            first_name="Jan",
+            last_name="Kowalski",
+            birth_date=date(1985, 1, 2),
+            territorial_unit=station.precinct,
+            is_approved=True,
+        )
+
+    def _change_password(self, user, old: str, new: str):
+        self.client.force_login(user)
+        return self.client.post(
+            reverse("profile"),
+            {
+                "action": "password",
+                "old_password": old,
+                "new_password1": new,
+                "new_password2": new,
+            },
+        )
+
+    def test_demo_password_change_succeeds_but_keeps_old_password(self):
+        response = self._change_password(self.demo, "demo1234", "NoweHaslo99!")
+        self.assertRedirects(response, reverse("profile"))
+        self.demo.refresh_from_db()
+        self.assertTrue(self.demo.check_password("demo1234"))
+        self.assertFalse(self.demo.check_password("NoweHaslo99!"))
+
+    def test_demo_still_rejects_wrong_current_password(self):
+        response = self._change_password(self.demo, "zle-haslo", "NoweHaslo99!")
+        self.assertEqual(response.status_code, 200)
+        self.demo.refresh_from_db()
+        self.assertTrue(self.demo.check_password("demo1234"))
+
+    def test_regular_user_can_change_password(self):
+        response = self._change_password(self.regular, "stare-haslo", "NoweHaslo99!")
+        self.assertRedirects(response, reverse("profile"))
+        self.regular.refresh_from_db()
+        self.assertTrue(self.regular.check_password("NoweHaslo99!"))
+
+    def test_demo_password_reset_does_not_change_password(self):
+        from users.forms import EmailSetPasswordForm
+
+        form = EmailSetPasswordForm(
+            self.demo,
+            {"new_password1": "NoweHaslo99!", "new_password2": "NoweHaslo99!"},
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.demo.refresh_from_db()
+        self.assertTrue(self.demo.check_password("demo1234"))

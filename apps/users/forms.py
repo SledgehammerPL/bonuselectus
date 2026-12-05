@@ -12,6 +12,22 @@ from elections.models import VoterProfile
 
 User = get_user_model()
 
+DEMO_ACCOUNT_EMAIL = "demo@bonuselectus.local"
+
+
+def is_demo_account(user) -> bool:
+    email = (getattr(user, "email", None) or "").strip().lower()
+    return email == DEMO_ACCOUNT_EMAIL
+
+
+class _DemoPasswordLockMixin:
+    """Konto demo: formularz przechodzi, hasło w bazie zostaje bez zmian."""
+
+    def save(self, commit=True):
+        if is_demo_account(self.user):
+            return self.user
+        return super().save(commit=commit)
+
 
 class EmailAuthenticationForm(AuthenticationForm):
     """Formularz logowania: email zamiast loginu."""
@@ -130,7 +146,7 @@ class EmailPasswordResetForm(PasswordResetForm):
         email_message.send()
 
 
-class EmailSetPasswordForm(SetPasswordForm):
+class EmailSetPasswordForm(_DemoPasswordLockMixin, SetPasswordForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["new_password1"].label = "Nowe hasło"
@@ -204,7 +220,7 @@ class ProfileDataForm(forms.Form):
         profile.approve(by_user=user)
 
 
-class ProfilePasswordChangeForm(PasswordChangeForm):
+class ProfilePasswordChangeForm(_DemoPasswordLockMixin, PasswordChangeForm):
     """Zmiana hasła z polskimi etykietami."""
 
     def __init__(self, *args, **kwargs):
