@@ -512,6 +512,11 @@ def _pairwise_csv_response(district: ElectoralDistrict, result_payload: dict | N
     return response
 
 
+def manifest(request: HttpRequest) -> HttpResponse:
+    """Publiczny manifest: po co jest strona i skąd nazwa."""
+    return render(request, "elections/manifest.html")
+
+
 def results(request: HttpRequest) -> HttpResponse:
     """
     Publiczne wyniki Schulzego wg poziomu terytorialnego:

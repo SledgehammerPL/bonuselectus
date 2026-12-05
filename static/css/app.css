@@ -1228,3 +1228,74 @@ h2 {
   background: #e4eef6;
   border-color: rgba(42, 127, 158, 0.3);
 }
+
+.manifesto {
+  width: min(720px, 100%);
+  animation: rise 0.4s ease both;
+}
+
+.manifesto h1 em {
+  font-style: italic;
+  color: var(--accent);
+}
+
+.manifesto h2 {
+  margin-top: 2rem;
+}
+
+.manifesto p,
+.manifesto li {
+  color: var(--ink-soft);
+}
+
+.manifesto p {
+  margin: 0 0 0.9rem;
+}
+
+.latin-card {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0 0.25rem;
+  padding: 1.2rem 1.35rem;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.latin-word {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  color: var(--ink);
+}
+
+.latin-word span {
+  display: block;
+  margin-top: 0.2rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.manifesto-steps {
+  margin: 0.25rem 0 1.25rem;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.manifesto-note {
+  margin-top: 0.5rem;
+  padding: 0.9rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 0 10px 10px 0;
+}
+
+.manifesto-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}
