@@ -61,6 +61,14 @@ LOGGING = {
             "level": "DEBUG",
             "propagate": True,
         },
+        # Domyślny logging Django przy DEBUG=False wysyła 500 tylko mailem
+        # do ADMINS (pusta lista = cisza). Traceback ma iść na stderr (gunicorn)
+        # i do log/error.log.
+        "django.request": {
+            "handlers": ["error_file", "console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
         "error_logger": {
             "handlers": ["error_file"],
             "level": "DEBUG",

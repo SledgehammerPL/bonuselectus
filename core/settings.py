@@ -8,6 +8,8 @@ from pathlib import Path
 
 import environ
 
+from .loggers import LOGGING
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SITE_NAME = "Bonus Electus"

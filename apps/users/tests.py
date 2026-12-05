@@ -1,5 +1,10 @@
+import json
+import time
 from datetime import date
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
+import jwt
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -352,9 +357,62 @@ _GOOGLE_PROVIDER = {
     "google": {
         "APPS": [{"client_id": "test-client", "secret": "test-secret", "key": ""}],
         "SCOPE": ["profile", "email"],
+        "AUTH_PARAMS": {"access_type": "online"},
+        "OAUTH_PKCE_ENABLED": True,
         "EMAIL_AUTHENTICATION": True,
     }
 }
+
+
+def _google_callback_settings():
+    return {
+        "GOOGLE_CLIENT_ID": "test-client",
+        "GOOGLE_CLIENT_SECRET": "test-secret",
+        "SOCIALACCOUNT_PROVIDERS": _GOOGLE_PROVIDER,
+        "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+    }
+
+
+def _google_id_token(*, email: str, sub: str) -> str:
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "iss": "https://accounts.google.com",
+            "aud": "test-client",
+            "sub": sub,
+            "email": email,
+            "email_verified": True,
+            "given_name": "Jan",
+            "family_name": "Nowak",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        "x" * 32,
+        algorithm="HS256",
+    )
+    return token if isinstance(token, str) else token.decode()
+
+
+class _TokenResponse:
+    status_code = 200
+    headers = {"content-type": "application/json"}
+
+    def __init__(self, id_token: str):
+        raw = json.dumps(
+            {"access_token": "atok", "id_token": id_token, "expires_in": 3600}
+        ).encode()
+        self.content = raw
+        self.text = raw.decode()
+
+    def json(self):
+        return json.loads(self.text)
+
+
+def _token_response(id_token: str):
+    def request(self, method, url, **kwargs):
+        return _TokenResponse(id_token)
+
+    return request
 
 
 class GoogleAuthTests(TestCase):
@@ -471,3 +529,46 @@ class GoogleAuthTests(TestCase):
         self.assertTrue(user.check_password("haslo-atakujacego"))
         self.assertFalse(EmailAddress.objects.filter(user=user).exists())
         self.assertTrue(VoterProfile.objects.filter(user=user).exists())
+
+    def test_google_callback_signs_up(self):
+        id_token = _google_id_token(email="Callback@Example.com", sub="g-cb-1")
+        with self.settings(**_google_callback_settings()):
+            state = self._start_google_login()
+            with patch("requests.sessions.Session.request", _token_response(id_token)):
+                response = self.client.get(
+                    reverse("google_callback"),
+                    {"state": state, "code": "auth-code"},
+                )
+        self.assertEqual(response.status_code, 302)
+        user = User.objects.get(email="callback@example.com")
+        self.assertEqual(user.username, f"u{user.pk}")
+        self.assertEqual(user.first_name, "Jan")
+        self.assertTrue(VoterProfile.objects.filter(user=user, is_approved=False).exists())
+
+    def test_google_callback_without_pyjwt_is_500(self):
+        from allauth.core.internal.deferred import jwt as lazy_jwt
+
+        id_token = _google_id_token(email="brak-jwt@example.com", sub="g-cb-2")
+        self.client.raise_request_exception = False
+        with self.settings(**_google_callback_settings()):
+            state = self._start_google_login()
+            with (
+                patch.object(
+                    lazy_jwt,
+                    "_resolve",
+                    side_effect=ModuleNotFoundError("No module named 'jwt'"),
+                ),
+                patch("requests.sessions.Session.request", _token_response(id_token)),
+            ):
+                response = self.client.get(
+                    reverse("google_callback"),
+                    {"state": state, "code": "auth-code"},
+                )
+        self.assertEqual(response.status_code, 500)
+        self.assertFalse(User.objects.filter(email="brak-jwt@example.com").exists())
+
+    def _start_google_login(self) -> str:
+        response = self.client.post(reverse("google_login"))
+        self.assertEqual(response.status_code, 302, response.content[:500])
+        state = parse_qs(urlparse(response["Location"]).query)["state"][0]
+        return state
