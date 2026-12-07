@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from django.contrib.auth import get_user_model
+from django.db.models import F
 from django.utils import timezone
 
 from elections.models import (
@@ -13,6 +16,7 @@ from elections.models import (
     ElectionResultCache,
     ElectoralDistrict,
     Office,
+    ResultMatrixDelta,
     VoterProfile,
 )
 from elections.services.schulze import SchulzeResult, compute_schulze
@@ -21,7 +25,12 @@ from geo.models import TerritorialUnit
 User = get_user_model()
 
 
-def eligible_voter_count(district: ElectoralDistrict) -> int:
+def eligible_voter_count(
+    district: ElectoralDistrict,
+    *,
+    should_abort: Callable[[], None] | None = None,
+    on_progress: Callable[[], None] | None = None,
+) -> int:
     """
     Liczba wyborców uprawnionych do głosowania w okręgu.
 
@@ -37,69 +46,91 @@ def eligible_voter_count(district: ElectoralDistrict) -> int:
     if not district_unit_ids:
         return 0
 
-    profiles = VoterProfile.objects.filter(
-        territorial_unit__kind=TerritorialUnit.Kind.PRECINCT,
-    ).select_related(
-        "territorial_unit",
-        "territorial_unit__parent",
-        "territorial_unit__parent__parent",
-        "territorial_unit__parent__parent__parent",
-        "territorial_unit__parent__parent__parent__parent",
+    profiles = (
+        VoterProfile.objects.filter(
+            territorial_unit__kind=TerritorialUnit.Kind.PRECINCT,
+        )
+        .select_related(
+            "territorial_unit",
+            "territorial_unit__parent",
+            "territorial_unit__parent__parent",
+            "territorial_unit__parent__parent__parent",
+            "territorial_unit__parent__parent__parent__parent",
+        )
+        .iterator(chunk_size=2000)
     )
-    return sum(
-        1
-        for profile in profiles
-        if profile.territorial_unit_id
-        and unit_is_descendant_of_any(profile.territorial_unit, district_unit_ids)
-    )
+    total = 0
+    for index, profile in enumerate(profiles, start=1):
+        if index % 2000 == 0:
+            if should_abort is not None:
+                should_abort()
+            if on_progress is not None:
+                on_progress()
+        if profile.territorial_unit_id and unit_is_descendant_of_any(
+            profile.territorial_unit, district_unit_ids
+        ):
+            total += 1
+    return total
 
 
-def _eligible_user_ids_for_district(district: ElectoralDistrict) -> list[int]:
-    """
-    Pula kandydatów Schulzego dla okręgu.
-
-    Bierzemy wyłącznie użytkowników obecnych na kartach do głosowania
-    (rankingach) — nie skanujemy wszystkich wyborców w kraju.
-    Osoby nigdy nieumieszczone w rankingu nie wchodzą do macierzy pairwise.
-    """
-    ids: set[int] = set()
-    for ranked in Ballot.objects.filter(
-        district=district, is_voided=False
-    ).values_list("ranked_user_ids", flat=True):
-        if ranked:
-            ids.update(int(x) for x in ranked)
-    return sorted(ids)
-
-def ballot_fingerprint(district: ElectoralDistrict) -> str:
+def ballot_fingerprint(
+    district: ElectoralDistrict,
+    *,
+    should_abort: Callable[[], None] | None = None,
+) -> str:
     rows = (
         Ballot.objects.filter(district=district, is_voided=False)
         .order_by("id")
         .values_list("id", "updated_at", "ranked_user_ids", "is_voided")
+        .iterator(chunk_size=2000)
     )
     h = hashlib.sha256()
-    for pk, updated, ranked, is_voided in rows:
+    for index, (pk, updated, ranked, is_voided) in enumerate(rows, start=1):
+        if should_abort is not None and index % 2000 == 0:
+            should_abort()
         h.update(f"{pk}:{updated.isoformat()}:{ranked}:{is_voided}".encode())
     h.update(f"|seats:{district.seats_count}|district:{district.pk}".encode())
     return h.hexdigest()
 
 
-def compute_district_schulze(district: ElectoralDistrict) -> SchulzeResult:
-    user_ids = _eligible_user_ids_for_district(district)
-    rankings = list(
-        Ballot.objects.filter(district=district, is_voided=False).values_list(
-            "ranked_user_ids", flat=True
-        )
+def compute_district_schulze(
+    district: ElectoralDistrict,
+    *,
+    should_abort: Callable[[], None] | None = None,
+) -> SchulzeResult:
+    """Macierz tylko z osób wpisanych na co najmniej jednej karcie tego okręgu."""
+    ids: set[int] = set()
+    rankings: list[list[int]] = []
+    ballots = (
+        Ballot.objects.filter(district=district, is_voided=False)
+        .values_list("ranked_user_ids", flat=True)
+        .iterator(chunk_size=2000)
     )
-    active = set(user_ids)
-    cleaned = [[uid for uid in ranking if uid in active] for ranking in rankings]
-    return compute_schulze(user_ids, cleaned, seats_count=district.seats_count)
+    for index, ranked in enumerate(ballots, start=1):
+        if should_abort is not None and index % 2000 == 0:
+            should_abort()
+        row = [int(item) for item in ranked] if ranked else []
+        rankings.append(row)
+        ids.update(row)
+    if should_abort is not None:
+        should_abort()
+    return compute_schulze(
+        sorted(ids),
+        rankings,
+        seats_count=district.seats_count,
+        should_abort=should_abort,
+    )
 
 
 compute_office_schulze = compute_district_schulze
 
 
 def build_result_payload(
-    district: ElectoralDistrict, result: SchulzeResult
+    district: ElectoralDistrict,
+    result: SchulzeResult,
+    *,
+    should_abort: Callable[[], None] | None = None,
+    on_progress: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     user_ids = result.candidate_ids
     users = {
@@ -135,7 +166,9 @@ def build_result_payload(
         municipality = profile.residence_municipality_name()
         return {"birth_date": birth, "municipality": municipality}
 
-    eligible = eligible_voter_count(district)
+    eligible = eligible_voter_count(
+        district, should_abort=should_abort, on_progress=on_progress
+    )
     ballots = result.ballot_count
     turnout_pct = round((ballots / eligible) * 100, 1) if eligible else 0.0
 
@@ -196,49 +229,156 @@ def build_result_payload(
     }
 
 
+def ensure_result_cache(district_id: int) -> ElectionResultCache:
+    cache, _created = ElectionResultCache.objects.get_or_create(
+        district_id=district_id,
+        defaults={
+            "is_stale": True,
+            "status": ElectionResultCache.Status.COMPUTING,
+            "payload": {},
+        },
+    )
+    return cache
+
+
+def enqueue_matrix_delta(
+    district_id: int,
+    old_ranking: list[int] | None,
+    new_ranking: list[int] | None,
+) -> None:
+    """Dopisz zmianę głosu do kolejki żywej macierzy. Ścieżek nie przerywa."""
+    if old_ranking == new_ranking:
+        return
+    ensure_result_cache(district_id)
+    ResultMatrixDelta.objects.create(
+        district_id=district_id,
+        old_ranking=old_ranking,
+        new_ranking=new_ranking,
+    )
+    ElectionResultCache.objects.filter(district_id=district_id).update(
+        is_stale=True,
+        status=ElectionResultCache.Status.COMPUTING,
+    )
+    from elections.services.compute_runner import schedule_district_recompute
+
+    schedule_district_recompute(district_id)
+
+
 def invalidate_district_results(district: ElectoralDistrict | int) -> None:
+    """Wymuś odbudowę macierzy z kart (np. po zmianie spoza kolejki delt)."""
     district_id = district.pk if isinstance(district, ElectoralDistrict) else district
-    ElectionResultCache.objects.filter(district_id=district_id).update(is_stale=True)
+    ensure_result_cache(district_id)
+    ResultMatrixDelta.objects.filter(district_id=district_id).delete()
+    ElectionResultCache.objects.filter(district_id=district_id).update(
+        live_state={},
+        snapshot_state={},
+        is_stale=True,
+        status=ElectionResultCache.Status.COMPUTING,
+        generation=F("generation") + 1,
+        lock_token="",
+        locked_at=None,
+    )
+    from elections.services.compute_runner import schedule_district_recompute
+
+    schedule_district_recompute(district_id)
 
 
 invalidate_office_results = invalidate_district_results
 
 
 def recompute_district_results(district: ElectoralDistrict) -> ElectionResultCache:
-    result = compute_district_schulze(district)
-    payload = build_result_payload(district, result)
-    fingerprint = ballot_fingerprint(district)
-    cache, _ = ElectionResultCache.objects.update_or_create(
-        district=district,
-        defaults={
-            "payload": payload,
-            "ballot_count": result.ballot_count,
-            "fingerprint": fingerprint,
-            "is_stale": False,
-            "computed_at": timezone.now(),
-        },
+    """Odbuduj macierz z kart i policz ścieżki synchronicznie."""
+    ensure_result_cache(district.pk)
+    ResultMatrixDelta.objects.filter(district_id=district.pk).delete()
+    ElectionResultCache.objects.filter(district_id=district.pk).update(
+        live_state={},
+        snapshot_state={},
+        is_stale=True,
+        status=ElectionResultCache.Status.COMPUTING,
+        generation=F("generation") + 1,
+        lock_token="",
+        locked_at=None,
     )
-    return cache
+    from elections.services.compute_runner import compute_until_settled
+
+    compute_until_settled(district.pk)
+    return ElectionResultCache.objects.get(district_id=district.pk)
 
 
 recompute_office_results = recompute_district_results
 
 
 def get_cached_result(
-    district: ElectoralDistrict, *, recompute_if_stale: bool = True
-) -> dict[str, Any]:
-    cache = (
-        ElectionResultCache.objects.filter(district=district)
-        .only("payload", "is_stale", "fingerprint", "computed_at")
-        .first()
-    )
-    current_fp = ballot_fingerprint(district)
-    needs = cache is None or cache.is_stale or cache.fingerprint != current_fp
-    if needs and recompute_if_stale:
-        cache = recompute_district_results(district)
-    elif cache is None:
-        return build_result_payload(district, compute_district_schulze(district))
+    district: ElectoralDistrict, *, recompute_if_stale: bool = False
+) -> dict[str, Any] | None:
+    """Odczyt cache. Liczy synchronicznie tylko gdy `recompute_if_stale=True`."""
+    cache = ElectionResultCache.objects.filter(district=district).first()
+    if cache is not None and cache.includes_all_votes:
+        return cache.payload
+    if not recompute_if_stale:
+        if cache is not None and cache.computed_at is not None:
+            return cache.payload
+        return None
+    from elections.services.compute_runner import compute_until_settled
+
+    ensure_result_cache(district.pk)
+    compute_until_settled(district.pk, quiet_seconds=0)
+    cache = ElectionResultCache.objects.get(district_id=district.pk)
     return cache.payload
+
+
+@dataclass(frozen=True)
+class DistrictResultState:
+    payload: dict[str, Any] | None
+    phase: str
+    includes_all_votes: bool
+
+
+def _phase_of(cache: ElectionResultCache | None) -> str:
+    if cache is None:
+        return "empty"
+    if cache.includes_all_votes:
+        return "ready"
+    pending = (
+        cache.is_stale
+        or cache.status == ElectionResultCache.Status.COMPUTING
+        or cache.generation != cache.computed_generation
+    )
+    if pending:
+        return "computing"
+    if cache.computed_at is not None:
+        return "ready"
+    return "empty"
+
+
+def district_result_state(district: ElectoralDistrict) -> DistrictResultState:
+    cache = ElectionResultCache.objects.filter(district=district).first()
+    payload = None
+    if cache is not None and cache.computed_at is not None and cache.payload:
+        payload = cache.payload
+    return DistrictResultState(
+        payload=payload,
+        phase=_phase_of(cache),
+        includes_all_votes=bool(cache and cache.includes_all_votes),
+    )
+
+
+def result_phases_for_districts(
+    districts: list[ElectoralDistrict],
+) -> dict[int, str]:
+    if not districts:
+        return {}
+    caches = ElectionResultCache.objects.filter(
+        district_id__in=[district.pk for district in districts]
+    ).only(
+        "district_id",
+        "status",
+        "is_stale",
+        "generation",
+        "computed_generation",
+        "computed_at",
+    )
+    return {cache.district_id: _phase_of(cache) for cache in caches}
 
 
 def recompute_all_results() -> int:

@@ -77,7 +77,12 @@
           <li class="office-row {% if selected_district and selected_district.pk == d.pk %}is-active{% endif %}">
             <div class="office-meta">
               <h3>{{ d.name }}</h3>
-              <p class="office-scope">{{ d.seats_count }} mand.</p>
+              <p class="office-scope">
+                {{ d.seats_count }} mand.
+                {% if d.result_status == "computing" %}
+                <span class="status status-pending">obliczanie</span>
+                {% endif %}
+              </p>
             </div>
             <a class="btn {% if selected_district and selected_district.pk == d.pk %}btn-primary{% else %}btn-secondary{% endif %}"
                href="?country={{ selected_country.pk }}{% if selected_voivodeship %}&voivodeship={{ selected_voivodeship.pk }}{% endif %}{% if selected_county %}&county={{ selected_county.pk }}{% endif %}{% if selected_municipality %}&municipality={{ selected_municipality.pk }}{% endif %}&district={{ d.slug }}">
@@ -95,7 +100,7 @@
   </aside>
 
   <div class="results-main">
-    {% if selected_district and result %}
+    {% if selected_district %}
     <section class="result-panel">
       <header class="section-head">
         <h2>{{ selected_district.office.name }}</h2>
@@ -105,6 +110,18 @@
         </p>
       </header>
 
+      {% if result_phase == "ready" %}
+      <p class="result-notice result-notice-ready">Te wyniki uwzględniają wszystkie głosy.</p>
+      {% elif result_phase == "computing" %}
+      <p class="result-notice result-notice-computing" data-result-computing>
+        Ten wynik jest aktualnie obliczany.
+        {% if show_result_body %}
+        <span class="result-notice-sub">Poniżej widać ostatni zakończony wynik.</span>
+        {% endif %}
+      </p>
+      {% endif %}
+
+      {% if show_result_body %}
       <div class="turnout-card">
         <div class="turnout-meta">
           <strong>Frekwencja</strong>
@@ -182,6 +199,15 @@
         </a>
       </p>
       {% endif %}
+      {% else %}
+      <p class="empty">
+        {% if result_phase == "computing" %}
+        Wynik pojawi się po zakończeniu przeliczenia.
+        {% else %}
+        Brak obliczonego wyniku.
+        {% endif %}
+      </p>
+      {% endif %}
     </section>
     {% elif districts %}
     <p class="empty">Wybierz okręg z listy po lewej, aby zobaczyć wynik Schulzego.</p>
@@ -217,6 +243,9 @@
 {% block extra_js %}
 <script>
   document.addEventListener('DOMContentLoaded', () => {
+    if (document.querySelector('[data-result-computing]')) {
+      window.setTimeout(() => window.location.reload(), 8000);
+    }
     const form = document.getElementById('results-filter-form');
     if (form) {
       const country = document.getElementById('results-country');

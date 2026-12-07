@@ -12,6 +12,7 @@ Algorytm:
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Iterable, Sequence
 
@@ -76,6 +77,8 @@ def _sid(x: int) -> str:
 def build_pairwise_matrix(
     candidate_ids: Sequence[int],
     rankings: Iterable[Sequence[int]],
+    *,
+    should_abort: Callable[[], None] | None = None,
 ) -> tuple[dict[int, dict[int, int]], dict[int, int], int]:
     """
     Buduje d[A,B] z obsługą niepełnych rankingów.
@@ -93,6 +96,8 @@ def build_pairwise_matrix(
 
     for ranking in rankings:
         count += 1
+        if should_abort is not None and count % 2000 == 0:
+            should_abort()
         # Zachowaj kolejność, usuń duplikaty / obce ID.
         seen: set[int] = set()
         ranked: list[int] = []
@@ -121,6 +126,9 @@ def build_pairwise_matrix(
 def strongest_paths(
     candidate_ids: Sequence[int],
     d: dict[int, dict[int, int]],
+    *,
+    should_abort: Callable[[], None] | None = None,
+    on_progress: Callable[[], None] | None = None,
 ) -> dict[int, dict[int, int]]:
     ids = list(candidate_ids)
     p: dict[int, dict[int, int]] = {a: {b: 0 for b in ids} for a in ids}
@@ -134,7 +142,12 @@ def strongest_paths(
             else:
                 p[a][b] = 0
 
-    for k in ids:
+    for index, k in enumerate(ids):
+        if index % 10 == 0:
+            if should_abort is not None:
+                should_abort()
+            if on_progress is not None:
+                on_progress()
         for i in ids:
             if i == k:
                 continue
@@ -236,6 +249,7 @@ def compute_schulze(
     rankings: Sequence[Sequence[int]],
     *,
     seats_count: int = 1,
+    should_abort: Callable[[], None] | None = None,
 ) -> SchulzeResult:
     ids = list(candidate_ids)
     if not ids:
@@ -251,8 +265,10 @@ def compute_schulze(
             first_preferences={},
         )
 
-    d, first_prefs, ballot_count = build_pairwise_matrix(ids, rankings)
-    p = strongest_paths(ids, d)
+    d, first_prefs, ballot_count = build_pairwise_matrix(
+        ids, rankings, should_abort=should_abort
+    )
+    p = strongest_paths(ids, d, should_abort=should_abort)
     ranking, winners, elected = schulze_ranking(
         ids, p, first_prefs, seats_count=seats_count
     )
@@ -267,4 +283,44 @@ def compute_schulze(
         seats_count=max(1, int(seats_count)),
         ballot_count=ballot_count,
         first_preferences={_sid(c): first_prefs[c] for c in ids},
+    )
+
+
+def compute_schulze_from_matrix(
+    candidate_ids: Sequence[int],
+    pairwise: dict[int, dict[int, int]],
+    first_prefs: dict[int, int],
+    *,
+    ballot_count: int,
+    seats_count: int = 1,
+    on_progress: Callable[[], None] | None = None,
+) -> SchulzeResult:
+    """Ścieżki i ranking z gotowej macierzy, bez przeglądania kart."""
+    ids = list(candidate_ids)
+    if not ids:
+        return SchulzeResult(
+            candidate_ids=[],
+            pairwise={},
+            path_strength={},
+            ranking=[],
+            winners=[],
+            elected=[],
+            seats_count=seats_count,
+            ballot_count=ballot_count,
+            first_preferences={},
+        )
+    p = strongest_paths(ids, pairwise, on_progress=on_progress)
+    ranking, winners, elected = schulze_ranking(
+        ids, p, first_prefs, seats_count=seats_count
+    )
+    return SchulzeResult(
+        candidate_ids=ids,
+        pairwise={_sid(a): {_sid(b): pairwise[a][b] for b in ids} for a in ids},
+        path_strength={_sid(a): {_sid(b): p[a][b] for b in ids} for a in ids},
+        ranking=ranking,
+        winners=winners,
+        elected=elected,
+        seats_count=max(1, int(seats_count)),
+        ballot_count=ballot_count,
+        first_preferences={_sid(c): first_prefs.get(c, 0) for c in ids},
     )

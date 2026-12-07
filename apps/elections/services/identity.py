@@ -402,6 +402,10 @@ def _remap_ranked_user_ids(id_map: dict[int, int]) -> int:
             ballot.ranked_user_ids = new_ranked
             ballot.save(update_fields=["ranked_user_ids", "updated_at"])
             changed += 1
+            if not ballot.is_voided:
+                from elections.services.results import invalidate_district_results
+
+                invalidate_district_results(ballot.district_id)
     return changed
 
 

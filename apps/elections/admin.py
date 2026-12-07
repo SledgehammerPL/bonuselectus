@@ -170,7 +170,16 @@ class VoterProfileAdmin(admin.ModelAdmin):
 
 @admin.register(ElectionResultCache)
 class ElectionResultCacheAdmin(admin.ModelAdmin):
-    list_display = ("district", "ballot_count", "is_stale", "computed_at", "updated_at")
-    list_filter = ("is_stale",)
+    list_display = (
+        "district",
+        "status",
+        "ballot_count",
+        "generation",
+        "computed_generation",
+        "is_stale",
+        "computed_at",
+        "updated_at",
+    )
+    list_filter = ("status", "is_stale")
     search_fields = ("district__name", "district__slug")
     readonly_fields = ("fingerprint", "computed_at", "updated_at", "payload")

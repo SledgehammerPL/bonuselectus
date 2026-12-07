@@ -26,12 +26,11 @@ from elections.models import (
 )
 from elections.services import (
     ballot_counts_for_user,
-    get_cached_result,
     get_voter_profile,
-    invalidate_district_results,
     user_can_vote_on,
     vote_statuses_for_user,
 )
+from elections.services.compute_runner import schedule_district_recompute
 from elections.services.candidate_requests import request_candidate_user
 from elections.services.eligibility import (
     district_units_at_level,
@@ -40,8 +39,11 @@ from elections.services.eligibility import (
 )
 from elections.services.results import (
     child_units_for_results,
+    district_result_state,
     districts_for_results_unit,
+    enqueue_matrix_delta,
     group_districts_by_office,
+    result_phases_for_districts,
 )
 from geo.models import TerritorialUnit
 from users.forms import EmailAuthenticationForm
@@ -284,6 +286,10 @@ def vote_district(request: HttpRequest, slug: str) -> HttpResponse:
             )
             return redirect("vote_district", slug=district.slug)
 
+        if ballot and not ballot.is_voided and ballot.ranked_user_ids:
+            old_ranking = [int(uid) for uid in ballot.ranked_user_ids]
+        else:
+            old_ranking = None
         Ballot.objects.update_or_create(
             user=request.user,
             district=district,
@@ -294,8 +300,11 @@ def vote_district(request: HttpRequest, slug: str) -> HttpResponse:
                 "voided_at": None,
             },
         )
-        invalidate_district_results(district)
-        messages.success(request, f"Zapisano głos: {district}.")
+        enqueue_matrix_delta(district.pk, old_ranking, cleaned)
+        messages.success(
+            request,
+            "Głos zapisany. Wynik tego okręgu jest przeliczany w tle.",
+        )
         return redirect("dashboard")
 
     ranked_ids: list[int] = []
@@ -436,10 +445,21 @@ def clear_ballot(request: HttpRequest, slug: str) -> HttpResponse:
     district = get_object_or_404(ElectoralDistrict, slug=slug)
     if not user_can_vote_on(request.user, district):
         return HttpResponseForbidden("Brak uprawnień.")
-    deleted, _ = Ballot.objects.filter(user=request.user, district=district).delete()
-    if deleted:
-        invalidate_district_results(district)
-        messages.info(request, f"Usunięto głos: {district}.")
+    existing = Ballot.objects.filter(user=request.user, district=district).first()
+    if existing is None:
+        return redirect("dashboard")
+    old_ranking = (
+        [int(uid) for uid in existing.ranked_user_ids]
+        if not existing.is_voided and existing.ranked_user_ids
+        else None
+    )
+    existing.delete()
+    if old_ranking:
+        enqueue_matrix_delta(district.pk, old_ranking, None)
+        messages.info(
+            request,
+            "Usunięto głos. Wynik tego okręgu jest przeliczany w tle.",
+        )
     return redirect("dashboard")
 
 
@@ -594,6 +614,9 @@ def results(request: HttpRequest) -> HttpResponse:
     districts = (
         districts_for_results_unit(selected_unit) if selected_unit is not None else []
     )
+    phases = result_phases_for_districts(districts)
+    for district in districts:
+        district.result_status = phases.get(district.pk, "empty")
     district_groups = group_districts_by_office(districts)
     district_by_slug = {d.slug: d for d in districts}
 
@@ -603,8 +626,15 @@ def results(request: HttpRequest) -> HttpResponse:
         selected_district = districts[0]
 
     result_payload = None
+    result_phase = "empty"
     if selected_district is not None:
-        result_payload = get_cached_result(selected_district)
+        state = district_result_state(selected_district)
+        if state.phase != "ready":
+            schedule_district_recompute(selected_district.pk)
+            result_phase = "computing"
+        else:
+            result_phase = "ready"
+        result_payload = state.payload
         if request.GET.get("download") == "pairwise":
             return _pairwise_csv_response(selected_district, result_payload)
 
@@ -663,6 +693,8 @@ def results(request: HttpRequest) -> HttpResponse:
             "district_groups": district_groups,
             "selected_district": selected_district,
             "result": result_payload,
+            "result_phase": result_phase,
+            "show_result_body": bool(result_payload),
             "ranking_rows": ranking_rows,
             "elected_rows": elected_rows,
             "remaining_rows": remaining_rows,

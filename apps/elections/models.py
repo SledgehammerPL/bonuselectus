@@ -369,6 +369,32 @@ class Ballot(models.Model):
         return f"Głos {self.user} → {self.district}{mark}"
 
 
+class ResultMatrixDelta(models.Model):
+    """Jedna zmiana głosu do naniesienia na żywą macierz okręgu.
+
+    Pusta strona (`null`) oznacza brak karty: dodanie albo usunięcie głosu.
+    Po naniesieniu wiersz jest usuwany — nie trzymamy historii macierzy.
+    """
+
+    district = models.ForeignKey(
+        ElectoralDistrict,
+        on_delete=models.CASCADE,
+        related_name="matrix_deltas",
+        verbose_name="okręg",
+    )
+    old_ranking = models.JSONField("poprzedni ranking", null=True, blank=True)
+    new_ranking = models.JSONField("nowy ranking", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "zmiana macierzy"
+        verbose_name_plural = "zmiany macierzy"
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return f"Δ {self.district_id} #{self.pk}"
+
+
 class ElectionResultCache(models.Model):
     """Cache wyniku Schulzego dla okręgu wyborczego."""
 
@@ -382,6 +408,36 @@ class ElectionResultCache(models.Model):
     ballot_count = models.PositiveIntegerField("liczba głosów", default=0)
     fingerprint = models.CharField("odcisk głosów", max_length=64, blank=True)
     is_stale = models.BooleanField("wymaga przeliczenia", default=True)
+
+    class Status(models.TextChoices):
+        READY = "ready", "gotowy"
+        COMPUTING = "computing", "obliczanie"
+
+    status = models.CharField(
+        "status",
+        max_length=16,
+        choices=Status.choices,
+        default=Status.READY,
+        db_index=True,
+    )
+    # `generation` to wersja żywej macierzy. Wynik jest aktualny, gdy
+    # `computed_generation` dogoni ją po policzeniu ścieżek.
+    generation = models.PositiveIntegerField("generacja macierzy", default=0)
+    computed_generation = models.PositiveIntegerField(
+        "generacja policzonych ścieżek", default=0
+    )
+    claimed_generation = models.PositiveIntegerField(
+        "generacja liczonych ścieżek", default=0
+    )
+    live_state = models.JSONField("żywa macierz", default=dict, blank=True)
+    snapshot_state = models.JSONField(
+        "macierz do ścieżek",
+        default=dict,
+        blank=True,
+        help_text="Kopia macierzy, na której właśnie liczone są ścieżki Schulzego.",
+    )
+    lock_token = models.CharField("blokada ścieżek", max_length=64, blank=True, default="")
+    locked_at = models.DateTimeField("blokada ścieżek od", null=True, blank=True)
     computed_at = models.DateTimeField("wyliczono", null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -390,5 +446,13 @@ class ElectionResultCache(models.Model):
         verbose_name_plural = "cache wyników"
 
     def __str__(self) -> str:
-        state = "stale" if self.is_stale else "fresh"
-        return f"Wynik {self.district} ({state})"
+        return f"Wynik {self.district} ({self.get_status_display()})"
+
+    @property
+    def includes_all_votes(self) -> bool:
+        return bool(
+            self.computed_at
+            and not self.is_stale
+            and self.status == self.Status.READY
+            and self.generation == self.computed_generation
+        )

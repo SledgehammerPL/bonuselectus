@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from elections.models import Ballot, ElectoralDistrict, VoterProfile
 from elections.services.eligibility import get_eligible_districts, get_voter_profile
-from elections.services.results import invalidate_district_results
+from elections.services.results import enqueue_matrix_delta
 from geo.models import PollingStation, TerritorialUnit
 
 
@@ -191,15 +191,16 @@ def change_user_polling_station(
     now = timezone.now()
     voided_districts: list[ElectoralDistrict] = []
     restored_districts: list[ElectoralDistrict] = []
-    touched_ids: set[int] = set()
 
     for ballot in ballots:
         district = ballot.district
         eligible = district.pk in new_eligible_ids
-        touched_ids.add(district.pk)
+        ranking = [int(uid) for uid in ballot.ranked_user_ids or []]
 
         if eligible:
             if ballot.is_voided:
+                if ranking:
+                    enqueue_matrix_delta(district.pk, None, ranking)
                 ballot.is_voided = False
                 ballot.void_reason = ""
                 ballot.voided_at = None
@@ -209,6 +210,8 @@ def change_user_polling_station(
                 restored_districts.append(district)
         else:
             if not ballot.is_voided:
+                if ranking:
+                    enqueue_matrix_delta(district.pk, ranking, None)
                 ballot.is_voided = True
                 ballot.void_reason = VOID_REASON_STATION_CHANGE
                 ballot.voided_at = now
@@ -216,9 +219,6 @@ def change_user_polling_station(
                     update_fields=["is_voided", "void_reason", "voided_at", "updated_at"]
                 )
                 voided_districts.append(district)
-
-    for district_id in touched_ids:
-        invalidate_district_results(district_id)
 
     active = Ballot.objects.filter(user=user, is_voided=False).count()
     voided = Ballot.objects.filter(user=user, is_voided=True).count()
