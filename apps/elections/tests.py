@@ -6,18 +6,23 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
+from elections.admin import CandidacyBlockForm
 from elections.models import (
     Ballot,
+    CandidacyBlock,
     ElectionResultCache,
     ElectoralDistrict,
     Office,
+    VoterProfile,
 )
+from elections.services.blocks import apply_block_transition, snapshot_block
 from elections.services.compute_runner import compute_until_settled, drain_matrix
 from elections.services.matrix_state import apply_ranking, matrix_from_rankings
 from elections.services.results import (
     enqueue_matrix_delta,
     get_cached_result,
     invalidate_district_results,
+    voters_who_voted_count,
 )
 from elections.services.schulze import (
     build_pairwise_matrix,
@@ -82,6 +87,11 @@ class SchulzeEngineTests(SimpleTestCase):
         self.assertEqual(result.elected, [1])
         self.assertEqual(result.ballot_count, 2)
 
+    def test_ballots_without_named_candidates_still_count(self):
+        result = compute_schulze([], [[], []], seats_count=1)
+        self.assertEqual(result.ballot_count, 2)
+        self.assertEqual(result.elected, [])
+
 
 class MatrixStateTests(SimpleTestCase):
     def test_incremental_matches_full_matrix(self):
@@ -116,6 +126,14 @@ class MatrixStateTests(SimpleTestCase):
         self.assertEqual(state["pairwise"], rebuilt["pairwise"])
         self.assertEqual(state["first_prefs"], rebuilt["first_prefs"])
         self.assertEqual(state["times_ranked"], rebuilt["times_ranked"])
+
+    def test_empty_ranking_counts_and_can_be_removed(self):
+        state = matrix_from_rankings([[1, 2], []])
+        self.assertEqual(state["ballot_count"], 2)
+        self.assertEqual(state["pairwise"][1][2], 1)
+        apply_ranking(state, [], -1)
+        self.assertEqual(state["ballot_count"], 1)
+        self.assertEqual(state["pairwise"][1][2], 1)
 
 
 class ResultsCacheTests(TestCase):
@@ -279,4 +297,381 @@ class ResultsCacheTests(TestCase):
         ready = self.client.get(url)
         self.assertContains(ready, "Te wyniki uwzględniają wszystkie głosy.")
         self.assertNotContains(ready, "Ten wynik jest aktualnie obliczany.")
+
+
+class VotersWhoVotedTests(TestCase):
+    def setUp(self):
+        self.office = Office.objects.create(name="Urząd", slug="voters-office")
+        self.district = ElectoralDistrict.objects.create(
+            office=self.office, name="Okręg", slug="voters-district", seats_count=1
+        )
+        self.other = ElectoralDistrict.objects.create(
+            office=self.office, name="Okręg 2", slug="voters-district-2", seats_count=1
+        )
+        User = get_user_model()
+        self.anna = User.objects.create_user("voted_anna", password="x")
+        self.bartek = User.objects.create_user("voted_bartek", password="x")
+
+    def test_counts_people_not_ballots(self):
+        self.assertEqual(voters_who_voted_count(), 0)
+        Ballot.objects.create(
+            user=self.anna, district=self.district, ranked_user_ids=[self.bartek.pk]
+        )
+        Ballot.objects.create(
+            user=self.anna, district=self.other, ranked_user_ids=[self.bartek.pk]
+        )
+        self.assertEqual(voters_who_voted_count(), 1)
+
+        Ballot.objects.create(
+            user=self.bartek,
+            district=self.district,
+            ranked_user_ids=[self.anna.pk],
+            is_voided=True,
+        )
+        self.assertEqual(voters_who_voted_count(), 2)
+
+        empty = get_user_model().objects.create_user("voted_empty", password="x")
+        Ballot.objects.create(user=empty, district=self.district, ranked_user_ids=[])
+        self.assertEqual(voters_who_voted_count(), 2)
+
+    def test_menu_shows_count_and_logo(self):
+        response = self.client.get("/login/")
+        self.assertContains(response, "img/logo.png")
+        self.assertContains(response, 'class="nav-turnout-count">0<')
+        self.assertContains(response, "głosujących")
+
+        Ballot.objects.create(
+            user=self.anna, district=self.district, ranked_user_ids=[self.bartek.pk]
+        )
+        response = self.client.get("/login/")
+        self.assertContains(response, 'class="nav-turnout-count">1<')
+        self.assertContains(response, "głosujący")
+        self.assertNotContains(response, ">BE<")
+
+
+class CandidacyBlockTests(TestCase):
+    def setUp(self):
+        self.country = TerritorialUnit.objects.create(
+            name="Polska",
+            slug="block-polska",
+            kind=TerritorialUnit.Kind.COUNTRY,
+        )
+        self.precinct = TerritorialUnit.objects.create(
+            name="Obwód 1",
+            slug="block-obwod-1",
+            kind=TerritorialUnit.Kind.PRECINCT,
+            parent=self.country,
+        )
+        level = TerritorialLevel.objects.get(slug="country")
+        self.office_a = Office.objects.create(
+            name="Organ A",
+            slug="block-office-a",
+            candidacy_level=level,
+        )
+        self.office_b = Office.objects.create(
+            name="Organ B",
+            slug="block-office-b",
+            candidacy_level=level,
+        )
+        self.d1 = ElectoralDistrict.objects.create(
+            office=self.office_a,
+            name="Wybory A",
+            slug="block-d1",
+            seats_count=1,
+        )
+        self.d2 = ElectoralDistrict.objects.create(
+            office=self.office_b,
+            name="Wybory B",
+            slug="block-d2",
+            seats_count=1,
+        )
+        self.d1.territorial_units.set([self.country])
+        self.d2.territorial_units.set([self.country])
+
+        User = get_user_model()
+        self.c1 = User.objects.create_user(
+            "block_c1", password="x", first_name="Adam", last_name="Jeden"
+        )
+        self.c2 = User.objects.create_user(
+            "block_c2", password="x", first_name="Ewa", last_name="Dwa"
+        )
+        self.voter = User.objects.create_user("block_voter", password="x")
+        for user in (self.c1, self.c2, self.voter):
+            VoterProfile.objects.create(
+                user=user,
+                territorial_unit=self.precinct,
+                is_approved=True,
+            )
+        self.ballot = Ballot.objects.create(
+            user=self.voter,
+            district=self.d1,
+            ranked_user_ids=[self.c1.pk, self.c2.pk],
+        )
+        Ballot.objects.create(
+            user=self.voter,
+            district=self.d2,
+            ranked_user_ids=[self.c1.pk, self.c2.pk],
+        )
+
+    def _winner(self, district):
+        payload = get_cached_result(district, recompute_if_stale=True)
+        self.assertIsNotNone(payload)
+        return payload
+
+    def test_district_block_keeps_ballot_and_rebuilds_matrix(self):
+        before = self._winner(self.d1)
+        self._winner(self.d2)
+        self.assertEqual(before["elected"][0]["user_id"], self.c1.pk)
+
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.ELECTIONS,
+            reason="Nie życzy sobie kandydować",
+        )
+        block.districts.add(self.d1)
+        touched = apply_block_transition(None, snapshot_block(block))
+        self.assertEqual(touched, {self.d1.pk})
+
+        self.ballot.refresh_from_db()
+        self.assertEqual(self.ballot.ranked_user_ids, [self.c1.pk, self.c2.pk])
+
+        after = self._winner(self.d1)
+        self.assertEqual(after["elected"][0]["user_id"], self.c2.pk)
+        self.assertNotIn(self.c1.pk, after["schulze"]["candidate_ids"])
+        self.assertEqual(after["turnout"]["ballots"], 1)
+
+        other = ElectionResultCache.objects.get(district=self.d2)
+        self.assertFalse(other.is_stale)
+        self.assertEqual(other.payload["elected"][0]["user_id"], self.c1.pk)
+
+    def test_unblock_rebuilds_matrix_as_if_votes_returned(self):
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.ELECTIONS,
+            reason="Nie życzy sobie kandydować",
+        )
+        block.districts.add(self.d1)
+        apply_block_transition(None, snapshot_block(block))
+        self._winner(self.d1)
+
+        before = snapshot_block(block)
+        block.is_active = False
+        block.save(update_fields=["is_active"])
+        apply_block_transition(before, snapshot_block(block))
+
+        restored = self._winner(self.d1)
+        self.assertEqual(restored["elected"][0]["user_id"], self.c1.pk)
+        self.assertIn(self.c1.pk, restored["schulze"]["candidate_ids"])
+        self.ballot.refresh_from_db()
+        self.assertEqual(self.ballot.ranked_user_ids, [self.c1.pk, self.c2.pk])
+
+    def test_office_block_skips_other_organ(self):
+        self._winner(self.d1)
+        self._winner(self.d2)
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.OFFICE,
+            office=self.office_a,
+            reason="Prawomocny wyrok",
+        )
+        touched = apply_block_transition(None, snapshot_block(block))
+        self.assertEqual(touched, {self.d1.pk})
+
+        blocked = self._winner(self.d1)
+        self.assertNotIn(self.c1.pk, blocked["schulze"]["candidate_ids"])
+        untouched = ElectionResultCache.objects.get(district=self.d2)
+        self.assertTrue(untouched.includes_all_votes)
+        self.assertEqual(untouched.payload["elected"][0]["user_id"], self.c1.pk)
+
+    def test_all_elections_block(self):
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.ALL,
+            reason="Utrata biernego prawa wyborczego",
+        )
+        touched = apply_block_transition(None, snapshot_block(block))
+        self.assertEqual(touched, {self.d1.pk, self.d2.pk})
+        for district in (self.d1, self.d2):
+            payload = self._winner(district)
+            self.assertNotIn(self.c1.pk, payload["schulze"]["candidate_ids"])
+            self.assertEqual(payload["elected"][0]["user_id"], self.c2.pk)
+
+    def test_only_blocked_name_still_counts_as_ballot(self):
+        Ballot.objects.filter(district=self.d1).update(ranked_user_ids=[self.c1.pk])
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.ELECTIONS,
+            reason="Nie życzy sobie kandydować",
+        )
+        block.districts.add(self.d1)
+        apply_block_transition(None, snapshot_block(block))
+        payload = self._winner(self.d1)
+        self.assertEqual(payload["schulze"]["candidate_ids"], [])
+        self.assertEqual(payload["turnout"]["ballots"], 1)
+        self.assertEqual(payload["ranking"], [])
+
+    def test_new_vote_while_blocked_does_not_put_them_back(self):
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.ELECTIONS,
+            reason="Nie życzy sobie kandydować",
+        )
+        block.districts.add(self.d1)
+        apply_block_transition(None, snapshot_block(block))
+        self._winner(self.d1)
+
+        User = get_user_model()
+        other = User.objects.create_user("block_voter_2", password="x")
+        Ballot.objects.create(
+            user=other,
+            district=self.d1,
+            ranked_user_ids=[self.c1.pk, self.c2.pk],
+        )
+        enqueue_matrix_delta(self.d1.pk, None, [self.c1.pk, self.c2.pk])
+        compute_until_settled(self.d1.pk)
+        cache = ElectionResultCache.objects.get(district=self.d1)
+        self.assertTrue(cache.includes_all_votes)
+        self.assertNotIn(self.c1.pk, cache.payload["schulze"]["candidate_ids"])
+        self.assertEqual(cache.ballot_count, 2)
+        stored = Ballot.objects.get(user=other, district=self.d1)
+        self.assertEqual(stored.ranked_user_ids, [self.c1.pk, self.c2.pk])
+
+    def test_admin_block_and_lift(self):
+        User = get_user_model()
+        admin_user = User.objects.create_superuser(
+            username="block_admin",
+            email="block_admin@example.com",
+            password="secret",
+        )
+        self.client.force_login(admin_user)
+        from django.urls import reverse
+
+        add_url = reverse("admin:elections_candidacyblock_add")
+        response = self.client.post(
+            add_url,
+            {
+                "user": self.c1.pk,
+                "kind": CandidacyBlock.Kind.ELECTIONS,
+                "office": "",
+                "districts": self.d1.pk,
+                "reason": "Nie życzy sobie kandydować",
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 302, response.content[:500])
+        block = CandidacyBlock.objects.get(user=self.c1)
+        self.assertEqual(block.created_by_id, admin_user.pk)
+        self.ballot.refresh_from_db()
+        self.assertEqual(self.ballot.ranked_user_ids, [self.c1.pk, self.c2.pk])
+        cache = ElectionResultCache.objects.get(district=self.d1)
+        self.assertTrue(cache.is_stale)
+
+        payload = self._winner(self.d1)
+        self.assertEqual(payload["elected"][0]["user_id"], self.c2.pk)
+
+        changelist = reverse("admin:elections_candidacyblock_changelist")
+        lifted = self.client.post(
+            changelist,
+            {
+                "action": "lift_selected",
+                "_selected_action": [str(block.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(lifted.status_code, 200)
+        block.refresh_from_db()
+        self.assertFalse(block.is_active)
+        self.assertIsNotNone(block.lifted_at)
+        self.assertEqual(block.lifted_by_id, admin_user.pk)
+        restored = self._winner(self.d1)
+        self.assertEqual(restored["elected"][0]["user_id"], self.c1.pk)
+
+    def test_form_scope_rules(self):
+        missing_office = CandidacyBlockForm(
+            data={
+                "user": self.c1.pk,
+                "kind": CandidacyBlock.Kind.OFFICE,
+                "office": "",
+                "reason": "wyrok",
+                "is_active": "on",
+            }
+        )
+        self.assertFalse(missing_office.is_valid())
+        self.assertIn("office", missing_office.errors)
+
+        missing_districts = CandidacyBlockForm(
+            data={
+                "user": self.c1.pk,
+                "kind": CandidacyBlock.Kind.ELECTIONS,
+                "office": "",
+                "reason": "rezygnacja",
+                "is_active": "on",
+            }
+        )
+        self.assertFalse(missing_districts.is_valid())
+        self.assertIn("districts", missing_districts.errors)
+
+    def test_vote_page_hides_blocked_candidate_but_keeps_existing_rank(self):
+        from django.urls import reverse
+
+        block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.ELECTIONS,
+            reason="Nie życzy sobie kandydować",
+        )
+        block.districts.add(self.d1)
+        self.client.force_login(self.voter)
+
+        page = self.client.get(reverse("vote_district", args=[self.d1.slug]))
+        self.assertContains(page, "Nie kandyduje w tych wyborach")
+        self.assertContains(page, f'value="{self.c1.pk}"')
+
+        search = self.client.get(
+            reverse("vote_candidate_search", args=[self.d1.slug]),
+            {"last_name": "Jeden"},
+        )
+        ids = [row["id"] for row in search.json()["results"]]
+        self.assertNotIn(self.c1.pk, ids)
+        self.assertNotIn(self.c2.pk, ids)
+
+        found = self.client.get(
+            reverse("vote_candidate_search", args=[self.d1.slug]),
+            {"last_name": "Dwa"},
+        )
+        found_ids = [row["id"] for row in found.json()["results"]]
+        self.assertIn(self.c2.pk, found_ids)
+
+        rejected = self.client.post(
+            reverse("vote_district", args=[self.d2.slug]),
+            {"ranked_user_ids": [self.c1.pk]},
+        )
+        self.assertEqual(rejected.status_code, 302)
+        # d2 nie jest objęte blokadą okręgu d1 — głos na c1 tam zostaje.
+        self.assertTrue(
+            Ballot.objects.filter(
+                user=self.voter, district=self.d2, ranked_user_ids=[self.c1.pk]
+            ).exists()
+        )
+
+        office_block = CandidacyBlock.objects.create(
+            user=self.c1,
+            kind=CandidacyBlock.Kind.OFFICE,
+            office=self.office_b,
+            reason="Prawomocny wyrok",
+        )
+        self.assertIsNotNone(office_block.pk)
+        fresh = get_user_model().objects.create_user("block_voter_3", password="x")
+        VoterProfile.objects.create(
+            user=fresh,
+            territorial_unit=self.precinct,
+            is_approved=True,
+        )
+        self.client.force_login(fresh)
+        denied = self.client.post(
+            reverse("vote_district", args=[self.d2.slug]),
+            {"ranked_user_ids": [self.c1.pk]},
+            follow=True,
+        )
+        self.assertContains(denied, "nie może kandydować")
+        self.assertFalse(Ballot.objects.filter(user=fresh, district=self.d2).exists())
 

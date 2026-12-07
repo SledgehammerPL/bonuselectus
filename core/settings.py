@@ -13,7 +13,6 @@ from .loggers import LOGGING
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SITE_NAME = "Bonus Electus"
-SITE_MARK = "BE"
 SITE_DOMAIN = "bonuselectus.org"
 SITE_ID = 1
 

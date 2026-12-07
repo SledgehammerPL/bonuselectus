@@ -60,7 +60,8 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
   padding: 1rem 1.5rem;
   border-bottom: 1px solid var(--line);
   -webkit-backdrop-filter: blur(8px);
@@ -75,27 +76,43 @@ a {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  flex-shrink: 0;
   text-decoration: none;
   color: inherit;
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: 0.7rem;
-  background: var(--ink);
-  color: var(--accent-soft);
-  font-weight: 700;
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.nav-turnout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(31, 111, 74, 0.12);
+  color: var(--accent-deep);
   font-size: 0.85rem;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nav-turnout-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 .brand-text {
   font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .brand-text em {
@@ -106,6 +123,7 @@ a {
 .site-nav {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.75rem;
 }
 
@@ -470,6 +488,13 @@ h2 {
 .candidate-committee {
   display: block;
   color: var(--accent-deep);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.candidate-blocked {
+  display: block;
+  color: var(--warn);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -1356,7 +1381,4 @@ h2 {
 
 .manifesto-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-top: 1.5rem;
-}
+  flex-wrap: wrap;                      

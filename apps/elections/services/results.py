@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.contrib.auth import get_user_model
-from django.db.models import F
+from django.db.models import Count, F
 from django.utils import timezone
 
 from elections.models import (
@@ -23,6 +23,18 @@ from elections.services.schulze import SchulzeResult, compute_schulze
 from geo.models import TerritorialUnit
 
 User = get_user_model()
+
+
+def voters_who_voted_count() -> int:
+    """Liczba osób, które oddały choć jeden głos.
+
+    Liczy użytkownika raz, także gdy głosował w wielu okręgach albo głos
+    został później unieważniony. Pusty ranking nie jest głosem.
+    """
+    return (
+        Ballot.objects.exclude(ranked_user_ids=[])
+        .aggregate(n=Count("user_id", distinct=True))["n"]
+    )
 
 
 def eligible_voter_count(
@@ -89,7 +101,12 @@ def ballot_fingerprint(
         if should_abort is not None and index % 2000 == 0:
             should_abort()
         h.update(f"{pk}:{updated.isoformat()}:{ranked}:{is_voided}".encode())
-    h.update(f"|seats:{district.seats_count}|district:{district.pk}".encode())
+    from elections.services.blocks import blocked_user_ids_for_district
+
+    blocked = sorted(blocked_user_ids_for_district(district.pk, district.office_id))
+    h.update(
+        f"|seats:{district.seats_count}|district:{district.pk}|blocked:{blocked}".encode()
+    )
     return h.hexdigest()
 
 
@@ -98,7 +115,13 @@ def compute_district_schulze(
     *,
     should_abort: Callable[[], None] | None = None,
 ) -> SchulzeResult:
-    """Macierz tylko z osób wpisanych na co najmniej jednej karcie tego okręgu."""
+    """Osoby z kart tego okręgu, bez aktywnie zablokowanych kandydatów."""
+    from elections.services.blocks import (
+        blocked_user_ids_for_district,
+        ranking_without_blocked,
+    )
+
+    blocked = blocked_user_ids_for_district(district.pk, district.office_id)
     ids: set[int] = set()
     rankings: list[list[int]] = []
     ballots = (
@@ -109,7 +132,7 @@ def compute_district_schulze(
     for index, ranked in enumerate(ballots, start=1):
         if should_abort is not None and index % 2000 == 0:
             should_abort()
-        row = [int(item) for item in ranked] if ranked else []
+        row = ranking_without_blocked(list(ranked or []), blocked) or []
         rankings.append(row)
         ids.update(row)
     if should_abort is not None:

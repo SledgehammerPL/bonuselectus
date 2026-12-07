@@ -68,8 +68,11 @@
         <h3>{{ item.district.office.name }}</h3>
         <p class="office-scope">
           {{ item.district.name }}
-          · {{ item.district.territorial_unit.get_kind_display }}:
-          {{ item.district.territorial_unit.name }}
+          {% with units=item.district.territorial_units.all %}
+          {% if units %}
+          · {% for u in units %}{% if not forloop.first %}, {% endif %}{{ u.get_kind_display }}: {{ u.name }}{% endfor %}
+          {% endif %}
+          {% endwith %}
           · mandaty: {{ item.district.seats_count }}
         </p>
         {% if item.has_voted %}
