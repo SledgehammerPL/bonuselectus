@@ -85,6 +85,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Usunięto użytkowników: {stats['deleted']}, "
-                f"przemapowano kart: {stats['ballots_remapped']}."
+                f"przemapowano kart: {stats['ballots_remapped']}, "
+                f"blokad: {stats.get('blocks_moved', 0)}."
             )
         )

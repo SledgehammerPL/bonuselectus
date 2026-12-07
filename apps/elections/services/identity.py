@@ -378,6 +378,27 @@ def _merge_profile_data(keep: User, dup: User) -> None:
         keep_p.save(update_fields=updates)
 
 
+def _remap_candidacy_blocks(id_map: dict[int, int]) -> int:
+    """Przepnij blokady na zostawione konto, zanim duplikat zniknie (CASCADE)."""
+    if not id_map:
+        return 0
+    from django.db import IntegrityError, transaction
+
+    from elections.models import CandidacyBlock
+
+    moved = 0
+    for block in CandidacyBlock.objects.filter(user_id__in=list(id_map)):
+        block.user_id = id_map[block.user_id]
+        try:
+            with transaction.atomic():
+                block.save(update_fields=["user_id"])
+        except IntegrityError:
+            block.delete()
+            continue
+        moved += 1
+    return moved
+
+
 def _remap_ranked_user_ids(id_map: dict[int, int]) -> int:
     if not id_map:
         return 0
@@ -435,11 +456,13 @@ def dedupe_indistinguishable_users(*, apply: bool = False) -> dict[str, int]:
             to_delete.append(dup.pk)
 
     ballots_remapped = _remap_ranked_user_ids(id_map)
+    blocks_moved = _remap_candidacy_blocks(id_map)
     deleted, _ = User.objects.filter(pk__in=to_delete).delete()
     return {
         "groups": len(groups),
         "users_to_delete": extra,
         "deleted": len(to_delete),
         "ballots_remapped": ballots_remapped,
+        "blocks_moved": blocks_moved,
         "objects_deleted": deleted,
     }

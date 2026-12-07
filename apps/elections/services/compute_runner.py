@@ -62,7 +62,9 @@ def schedule_district_recompute(district_id: int) -> None:
             finally:
                 with _guard:
                     _inflight.discard(district_id)
-                retry = outcome == "settled" and _still_pending(district_id)
+                retry = outcome == "lost" or (
+                    outcome == "settled" and _still_pending(district_id)
+                )
                 connection.close()
                 if retry:
                     schedule_district_recompute(district_id)
@@ -102,7 +104,9 @@ def compute_until_settled(district_id: int, *, quiet_seconds: float = 0.0) -> st
                 district_id, token, snapshot
             )
         except LostPathLock:
-            return "busy"
+            # Blokada ścieżek została zdjęta (np. pełne przeliczenie po blokadzie
+            # kandydata). Trzeba wystartować od nowa, a nie oddać kolejkę.
+            return "lost"
         except Exception:
             logger.exception("Nie udało się policzyć ścieżek okręgu %s", district_id)
             ElectionResultCache.objects.filter(
@@ -123,6 +127,12 @@ def compute_until_settled(district_id: int, *, quiet_seconds: float = 0.0) -> st
 
 def drain_matrix(district_id: int) -> None:
     """Nanieś całą kolejkę delt albo zbuduj macierz z kart, jeśli jej nie ma."""
+    from elections.services.blocks import (
+        blocked_user_ids_for_district,
+        ranking_without_blocked,
+    )
+
+    blocked = blocked_user_ids_for_district(district_id)
     with transaction.atomic():
         cache = (
             ElectionResultCache.objects.select_for_update()
@@ -135,7 +145,9 @@ def drain_matrix(district_id: int) -> None:
             rankings = Ballot.objects.filter(
                 district_id=district_id, is_voided=False
             ).values_list("ranked_user_ids", flat=True)
-            state = matrix_from_rankings(rankings)
+            state = matrix_from_rankings(
+                ranking_without_blocked(list(row or []), blocked) for row in rankings
+            )
             state["generation"] = _opened_generation(cache)
             cache.live_state = dump_state(state)
             cache.generation = state["generation"]
@@ -160,7 +172,11 @@ def drain_matrix(district_id: int) -> None:
             return
         state = load_state(cache.live_state)
         for delta in deltas:
-            apply_delta(state, delta.old_ranking, delta.new_ranking)
+            apply_delta(
+                state,
+                ranking_without_blocked(delta.old_ranking, blocked),
+                ranking_without_blocked(delta.new_ranking, blocked),
+            )
         cache.live_state = dump_state(state)
         cache.generation = state["generation"]
         cache.status = ElectionResultCache.Status.COMPUTING

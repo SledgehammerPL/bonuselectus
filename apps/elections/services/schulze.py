@@ -261,7 +261,7 @@ def compute_schulze(
             winners=[],
             elected=[],
             seats_count=seats_count,
-            ballot_count=0,
+            ballot_count=len(rankings),
             first_preferences={},
         )
 

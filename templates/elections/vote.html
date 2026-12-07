@@ -135,11 +135,14 @@
       </header>
       <ol id="candidate-list" class="candidate-list" data-sortable>
         {% for u in ranked_users %}
-        <li class="candidate-item" data-id="{{ u.pk }}">
+        <li class="candidate-item{% if u.pk in blocked_ids %} is-blocked{% endif %}" data-id="{{ u.pk }}">
           <span class="rank-num" aria-hidden="true"></span>
           <span class="drag-handle" title="Przeciągnij" aria-hidden="true">⋮⋮</span>
           <div class="candidate-body">
             <strong>{% if u.voter_profile %}{{ u.voter_profile.full_name }}{% else %}{{ u.get_full_name|default:u.email }}{% endif %}</strong>
+            {% if u.pk in blocked_ids %}
+            <span class="candidate-blocked">Nie kandyduje w tych wyborach — zostaje na karcie, ale nie wchodzi do wyniku.</span>
+            {% endif %}
             {% with profile=u.voter_profile %}
             {% with gmina=profile.residence_municipality_name %}
             {% if profile.birth_date or gmina %}

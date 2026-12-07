@@ -32,6 +32,7 @@ from elections.services import (
 )
 from elections.services.compute_runner import schedule_district_recompute
 from elections.services.candidate_requests import request_candidate_user
+from elections.services.blocks import blocked_user_ids_for_district
 from elections.services.eligibility import (
     district_units_at_level,
     user_age_on,
@@ -168,6 +169,12 @@ def _search_users_for_district(
     if exclude_ids:
         qs = qs.exclude(pk__in=exclude_ids)
 
+    blocked_ids = blocked_user_ids_for_district(
+        district.pk, office.pk if office is not None else None
+    )
+    if blocked_ids:
+        qs = qs.exclude(pk__in=blocked_ids)
+
     qs = qs.order_by("last_name", "first_name", "pk")
 
     matched = []
@@ -250,6 +257,7 @@ def vote_district(request: HttpRequest, slug: str) -> HttpResponse:
         return HttpResponseForbidden("Brak uprawnień do głosowania w tym okręgu.")
 
     ballot = Ballot.objects.filter(user=request.user, district=district).first()
+    blocked_ids = blocked_user_ids_for_district(district.pk, district.office_id)
 
     if request.method == "POST":
         raw_ids = request.POST.getlist("ranked_user_ids")
@@ -283,6 +291,16 @@ def vote_district(request: HttpRequest, slug: str) -> HttpResponse:
             messages.error(
                 request,
                 "Dodaj co najmniej jednego kandydata do swojego rankingu.",
+            )
+            return redirect("vote_district", slug=district.slug)
+
+        already_ranked = set()
+        if ballot and not ballot.is_voided and ballot.ranked_user_ids:
+            already_ranked = {int(uid) for uid in ballot.ranked_user_ids}
+        if any(uid in blocked_ids and uid not in already_ranked for uid in cleaned):
+            messages.error(
+                request,
+                "Ta osoba nie może kandydować w tych wyborach.",
             )
             return redirect("vote_district", slug=district.slug)
 
@@ -328,6 +346,8 @@ def vote_district(request: HttpRequest, slug: str) -> HttpResponse:
             age = user_age_on(request.user, date.today())
             if age is not None and age < min_age:
                 can_self_nominate = False
+        if can_self_nominate and request.user.pk in blocked_ids:
+            can_self_nominate = False
 
     return render(
         request,
@@ -343,6 +363,7 @@ def vote_district(request: HttpRequest, slug: str) -> HttpResponse:
             "candidate_request_form": CandidateRequestForm(),
             "can_self_nominate": can_self_nominate,
             "self_payload": _user_payload(request.user),
+            "blocked_ids": blocked_ids,
         },
     )
 

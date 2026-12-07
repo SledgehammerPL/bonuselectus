@@ -70,16 +70,23 @@ def apply_delta(
     old_ranking: Sequence[int] | None,
     new_ranking: Sequence[int] | None,
 ) -> None:
-    """Odejmij poprzedni głos i dodaj nowy. Pusta strona oznacza brak karty."""
-    if old_ranking:
+    """Odejmij poprzedni głos i dodaj nowy.
+
+    None oznacza brak karty. Pusta lista to karta, na której nikt
+    nie wchodzi do macierzy (np. sami zablokowani kandydaci).
+    """
+    if old_ranking is not None:
         apply_ranking(state, old_ranking, -1)
-    if new_ranking:
+    if new_ranking is not None:
         apply_ranking(state, new_ranking, +1)
     state["generation"] = int(state["generation"]) + 1
 
 
 def apply_ranking(state: dict[str, Any], ranking: Sequence[int], sign: int) -> None:
     ranked = _dedupe(ranking)
+    if not ranked:
+        state["ballot_count"] = int(state["ballot_count"]) + sign
+        return
     if sign > 0:
         _ensure_candidates(state, ranked)
     candidates: list[int] = state["candidates"]

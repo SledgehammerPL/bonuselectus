@@ -369,6 +369,130 @@ class Ballot(models.Model):
         return f"Głos {self.user} → {self.district}{mark}"
 
 
+class CandidacyBlock(models.Model):
+    """
+    Zakaz kandydowania.
+
+    Nie zmienia zapisanych głosów (`Ballot.ranked_user_ids`).
+    Po nałożeniu i po zdjęciu macierz Schulzego w objętych okręgach
+    jest liczona od nowa: zablokowana osoba jest pomijana na kartach,
+    jakby jej tam nie było. Po odblokowaniu te same karty wchodzą
+    do macierzy w całości.
+
+    Zmiana ma iść przez panel admina (albo `apply_block_transition`),
+    żeby macierz została przeliczona.
+    """
+
+    class Kind(models.TextChoices):
+        ELECTIONS = "elections", "Konkretne wybory"
+        OFFICE = "office", "Konkretny organ"
+        ALL = "all", "Wszystkie wybory"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="candidacy_blocks",
+        verbose_name="osoba",
+    )
+    kind = models.CharField(
+        "rodzaj blokady",
+        max_length=16,
+        choices=Kind.choices,
+        help_text=(
+            "Konkretne wybory — wskazane okręgi. "
+            "Konkretny organ — wszystkie wybory tego urzędu. "
+            "Wszystkie wybory — żaden urząd. "
+            "Głosy zostają na kartach. Macierz jest liczona od nowa bez tej osoby, "
+            "a po zdjęciu blokady z powrotem z całych kart."
+        ),
+    )
+    office = models.ForeignKey(
+        Office,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="candidacy_blocks",
+        verbose_name="organ",
+        help_text="Tylko przy blokadzie konkretnego organu.",
+    )
+    districts = models.ManyToManyField(
+        ElectoralDistrict,
+        blank=True,
+        related_name="candidacy_blocks",
+        verbose_name="wybory (okręgi)",
+        help_text="Tylko przy blokadzie konkretnych wyborów.",
+    )
+    reason = models.TextField(
+        "powód",
+        help_text="Np. osoba nie życzy sobie kandydować albo utraciła bierne prawo wyborcze.",
+    )
+    is_active = models.BooleanField("aktywna", default=True, db_index=True)
+    created_at = models.DateTimeField("utworzono", auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_candidacy_blocks",
+        verbose_name="nałożył",
+    )
+    lifted_at = models.DateTimeField("zdjęto", null=True, blank=True)
+    lifted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lifted_candidacy_blocks",
+        verbose_name="zdjął",
+    )
+
+    class Meta:
+        verbose_name = "blokada kandydowania"
+        verbose_name_plural = "blokady kandydowania"
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["is_active", "kind"], name="cand_block_active_kind"),
+            models.Index(fields=["user", "is_active"], name="cand_block_user_active"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="all", office__isnull=True)
+                    | models.Q(kind="office", office__isnull=False)
+                    | models.Q(kind="elections", office__isnull=True)
+                ),
+                name="cand_block_kind_office",
+            ),
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(kind="all", is_active=True),
+                name="cand_block_one_active_all",
+                violation_error_message=(
+                    "Ta osoba ma już aktywną blokadę wszystkich wyborów."
+                ),
+            ),
+            models.UniqueConstraint(
+                fields=["user", "office"],
+                condition=models.Q(kind="office", is_active=True),
+                name="cand_block_one_active_office",
+                violation_error_message=(
+                    "Ta osoba ma już aktywną blokadę tego organu."
+                ),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        who = self.user.get_full_name().strip() or self.user.email or str(self.user_id)
+        state = "aktywna" if self.is_active else "zdjęta"
+        if self.kind == self.Kind.ALL:
+            scope = "wszystkie wybory"
+        elif self.kind == self.Kind.OFFICE:
+            scope = str(self.office) if self.office_id else "organ"
+        else:
+            scope = "wybrane okręgi"
+        return f"{who} — {scope} ({state})"
+
+
 class ResultMatrixDelta(models.Model):
     """Jedna zmiana głosu do naniesienia na żywą macierz okręgu.
 
