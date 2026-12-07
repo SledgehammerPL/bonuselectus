@@ -68,6 +68,21 @@
 
     <h2 class="results-nav-title results-nav-districts">Okręgi</h2>
     {% if district_groups %}
+    <label class="field results-district-picker">
+      <span>Okręg</span>
+      <select id="results-district-picker">
+        <option value="">— wybierz okręg —</option>
+        {% for group in district_groups %}
+        <optgroup label="{{ group.office.name }}">
+          {% for d in group.districts %}
+          <option value="?{{ territory_query }}&district={{ d.slug }}" {% if selected_district and selected_district.pk == d.pk %}selected{% endif %}>
+            {{ d.name }} · {{ d.seats_count }} mand.{% if d.result_status == "computing" %} · obliczanie{% endif %}
+          </option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
     <ul class="office-list compact results-district-nav">
       {% for group in district_groups %}
       <li class="results-office-group">
@@ -85,7 +100,7 @@
               </p>
             </div>
             <a class="btn {% if selected_district and selected_district.pk == d.pk %}btn-primary{% else %}btn-secondary{% endif %}"
-               href="?country={{ selected_country.pk }}{% if selected_voivodeship %}&voivodeship={{ selected_voivodeship.pk }}{% endif %}{% if selected_county %}&county={{ selected_county.pk }}{% endif %}{% if selected_municipality %}&municipality={{ selected_municipality.pk }}{% endif %}&district={{ d.slug }}">
+               href="?{{ territory_query }}&district={{ d.slug }}">
               {% if selected_district and selected_district.pk == d.pk %}Wybrane{% else %}Wynik{% endif %}
             </a>
           </li>
@@ -150,11 +165,11 @@
           <tbody>
             {% for row in elected_rows %}
             <tr class="is-winner js-candidate-tip" data-id="{{ row.user_id }}">
-              <td>{{ row.place }}{% if row.is_tied_at_threshold %}*{% endif %}</td>
-              <td>{{ row.name }}</td>
-              <td>{{ row.first_preferences }}</td>
-              <td>{{ row.schulze_wins }}</td>
-              <td><span class="status status-done">{{ row.status }}</span></td>
+              <td data-label="Miejsce">{{ row.place }}{% if row.is_tied_at_threshold %}*{% endif %}</td>
+              <td data-label="Kandydat">{{ row.name }}</td>
+              <td data-label="1. preferencje">{{ row.first_preferences }}</td>
+              <td data-label="Wygrane Schulzego">{{ row.schulze_wins }}</td>
+              <td data-label="Status"><span class="status status-done">{{ row.status }}</span></td>
             </tr>
             {% empty %}
             <tr><td colspan="5">Brak wybranych (za mało głosów / kandydatów).</td></tr>
@@ -178,11 +193,11 @@
           <tbody>
             {% for row in remaining_rows %}
             <tr class="js-candidate-tip" data-id="{{ row.user_id }}">
-              <td>{{ row.place }}{% if row.is_tied_at_threshold %}*{% endif %}</td>
-              <td>{{ row.name }}</td>
-              <td>{{ row.first_preferences }}</td>
-              <td>{{ row.schulze_wins }}</td>
-              <td><span class="status status-pending">{{ row.status }}</span></td>
+              <td data-label="Miejsce">{{ row.place }}{% if row.is_tied_at_threshold %}*{% endif %}</td>
+              <td data-label="Kandydat">{{ row.name }}</td>
+              <td data-label="1. preferencje">{{ row.first_preferences }}</td>
+              <td data-label="Wygrane Schulzego">{{ row.schulze_wins }}</td>
+              <td data-label="Status"><span class="status status-pending">{{ row.status }}</span></td>
             </tr>
             {% empty %}
             <tr><td colspan="5">Wszyscy kandydaci uzyskali mandat.</td></tr>
@@ -210,9 +225,9 @@
       {% endif %}
     </section>
     {% elif districts %}
-    <p class="empty">Wybierz okręg z listy po lewej, aby zobaczyć wynik Schulzego.</p>
+    <p class="empty">Wybierz okręg, aby zobaczyć wynik Schulzego.</p>
     {% else %}
-    <p class="empty">Ustaw terytorium po lewej — pojawią się okręgi na tym poziomie.</p>
+    <p class="empty">Ustaw terytorium — pojawią się okręgi na tym poziomie.</p>
     {% endif %}
   </div>
 </section>
@@ -266,6 +281,13 @@
         county.addEventListener('change', () => submitCleared({ voi: true, county: true }));
       }
       if (muni) muni.addEventListener('change', () => form.submit());
+    }
+
+    const districtPicker = document.getElementById('results-district-picker');
+    if (districtPicker) {
+      districtPicker.addEventListener('change', () => {
+        if (districtPicker.value) window.location.href = districtPicker.value;
+      });
     }
 
     if (window.BonusElectusCandidateTooltip) {

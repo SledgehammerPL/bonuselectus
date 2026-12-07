@@ -980,15 +980,18 @@ h2 {
 
 .results-layout {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) 1fr;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .results-filters {
   position: sticky;
   top: 5rem;
   padding: 1.1rem;
+  min-width: 0;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1051,6 +1054,29 @@ h2 {
   background: rgba(20, 120, 90, 0.06);
 }
 
+.results-district-nav .office-meta {
+  min-width: 0;
+  flex: 1 1 8rem;
+}
+
+.results-district-nav .office-meta h3 {
+  overflow-wrap: anywhere;
+}
+
+.results-district-picker {
+  display: none;
+}
+
+.results-district-picker select {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+  font: inherit;
+  background: #fff;
+}
+
 .filter-form {
   display: grid;
   gap: 0.9rem;
@@ -1072,6 +1098,8 @@ h2 {
 }
 
 .result-panel {
+  min-width: 0;
+  max-width: 100%;
   padding: 1.25rem;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid var(--line);
@@ -1160,6 +1188,7 @@ h2 {
 }
 
 .table-wrap {
+  max-width: 100%;
   overflow-x: auto;
 }
 
@@ -1190,11 +1219,85 @@ h2 {
 
 @media (max-width: 900px) {
   .results-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .results-filters {
     position: static;
+  }
+
+  .results-district-picker {
+    display: grid;
+  }
+
+  .results-district-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .results-hero .lede {
+    font-size: 0.95rem;
+  }
+
+  .results-filters,
+  .result-panel {
+    padding: 0.9rem;
+  }
+
+  .results-table thead {
+    display: none;
+  }
+
+  .results-table,
+  .results-table tbody,
+  .results-table tr,
+  .results-table td {
+    display: block;
+    width: auto;
+  }
+
+  .results-table tr {
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .results-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .results-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .results-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--ink-soft);
+    text-align: left;
+  }
+
+  .results-table td:not([data-label]) {
+    display: block;
+    text-align: left;
+  }
+
+  .results-table td:not([data-label])::before {
+    content: none;
+  }
+
+  .results-table tr.is-winner {
+    margin: 0 -0.35rem;
+    padding: 0.7rem 0.35rem;
+    border-radius: 10px;
   }
 }
 

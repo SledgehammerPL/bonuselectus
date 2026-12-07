@@ -694,6 +694,16 @@ def results(request: HttpRequest) -> HttpResponse:
     level_label = (
         level_labels.get(selected_unit.kind, "") if selected_unit is not None else ""
     )
+    territory_params: dict[str, int] = {}
+    if country is not None:
+        territory_params["country"] = country.pk
+    if voivodeship is not None:
+        territory_params["voivodeship"] = voivodeship.pk
+    if county is not None:
+        territory_params["county"] = county.pk
+    if municipality is not None:
+        territory_params["municipality"] = municipality.pk
+    territory_query = urlencode(territory_params)
 
     return render(
         request,
@@ -722,6 +732,7 @@ def results(request: HttpRequest) -> HttpResponse:
             "seats_count": seats_count,
             "turnout": turnout,
             "pairwise_csv_url": pairwise_csv_url,
+            "territory_query": territory_query,
             "user_labels": labels,
         },
     )
