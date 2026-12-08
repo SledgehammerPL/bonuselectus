@@ -5,6 +5,11 @@ from users import password_reset, views
 urlpatterns = [
     path("register/", views.register, name="register"),
     path(
+        "register/resend/",
+        views.resend_verification,
+        name="resend_verification",
+    ),
+    path(
         "register/verify/<uidb64>/<token>/",
         views.verify_email,
         name="verify_email",

@@ -48,6 +48,7 @@ from elections.services.results import (
 )
 from geo.models import TerritorialUnit
 from users.forms import EmailAuthenticationForm
+from users.services.registration import resend_verification_url
 
 User = get_user_model()
 
@@ -60,6 +61,12 @@ class ElectionLoginView(LoginView):
     template_name = "registration/login.html"
     redirect_authenticated_user = True
     authentication_form = EmailAuthenticationForm
+
+    def form_invalid(self, form):
+        email = (form.cleaned_data.get("username") or "").strip().lower()
+        if email and User.objects.filter(email__iexact=email, is_active=False).exists():
+            return redirect(resend_verification_url(email))
+        return super().form_invalid(form)
 
 
 class ElectionLogoutView(LogoutView):

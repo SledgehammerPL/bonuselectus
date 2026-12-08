@@ -310,68 +310,125 @@ def preview_station_change_api(
     )
 
 
+def _send_activation_email(request: HttpRequest, user) -> None:
+    from django.core.mail import get_connection
+
+    from users.services.registration import email_verification_token, make_email_uid
+
+    uid = make_email_uid(user)
+    token = email_verification_token.make_token(user)
+    verify_url = request.build_absolute_uri(
+        reverse("verify_email", kwargs={"uidb64": uid, "token": token})
+    )
+    connection = get_connection(backend="users.mail.EmailBackend")
+    send_mail(
+        subject=f"{settings.SITE_NAME} — potwierdź rejestrację",
+        message=(
+            "Witaj!\n\n"
+            "Kliknij link, aby aktywować konto:\n"
+            f"{verify_url}\n\n"
+            "Jeśli nie zakładałeś konta, zignoruj tę wiadomość.\n"
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        connection=connection,
+        fail_silently=False,
+    )
+
+
+def _activation_email_error(request: HttpRequest, user, exc: Exception) -> None:
+    logging.getLogger("apps").exception(
+        "Registration email failed (from=%s to=%s): %s",
+        settings.DEFAULT_FROM_EMAIL,
+        user.email,
+        exc,
+    )
+    detail = f" ({exc})" if settings.DEBUG else ""
+    messages.error(
+        request,
+        "Nie udało się wysłać emaila aktywacyjnego."
+        f"{detail} Sprawdź DEFAULT_FROM_EMAIL / Postfix.",
+    )
+
+
 @require_http_methods(["GET", "POST"])
 def register(request: HttpRequest) -> HttpResponse:
     from users.forms import RegistrationForm
-    from users.services.registration import (
-        email_verification_token,
-        make_email_uid,
-        register_user,
-    )
+    from users.services.registration import register_user, resend_verification_url
 
     if request.user.is_authenticated:
         return redirect("dashboard")
 
     form = RegistrationForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        user = register_user(
-            email=form.cleaned_data["email"],
-            password=form.cleaned_data["password1"],
-        )
-        uid = make_email_uid(user)
-        token = email_verification_token.make_token(user)
-        verify_url = request.build_absolute_uri(
-            reverse("verify_email", kwargs={"uidb64": uid, "token": token})
-        )
-        try:
-            from django.core.mail import get_connection
-
-            connection = get_connection(backend="users.mail.EmailBackend")
-            send_mail(
-                subject=f"{settings.SITE_NAME} — potwierdź rejestrację",
-                message=(
-                    "Witaj!\n\n"
-                    "Kliknij link, aby aktywować konto:\n"
-                    f"{verify_url}\n\n"
-                    "Jeśli nie zakładałeś konta, zignoruj tę wiadomość.\n"
-                ),
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[user.email],
-                connection=connection,
-                fail_silently=False,
+    if request.method == "POST":
+        form.is_valid()
+        if form.unverified_user is not None:
+            return redirect(resend_verification_url(form.unverified_user.email))
+        if form.is_valid():
+            user = register_user(
+                email=form.cleaned_data["email"],
+                password=form.cleaned_data["password1"],
             )
-        except Exception as exc:
-            logging.getLogger("apps").exception(
-                "Registration email failed (from=%s to=%s): %s",
-                settings.DEFAULT_FROM_EMAIL,
-                user.email,
-                exc,
-            )
-            user.delete()
-            detail = f" ({exc})" if settings.DEBUG else ""
-            messages.error(
+            try:
+                _send_activation_email(request, user)
+            except Exception as exc:
+                _activation_email_error(request, user, exc)
+                user.delete()
+                return render(request, "registration/register.html", {"form": form})
+            messages.success(
                 request,
-                "Nie udało się wysłać emaila aktywacyjnego."
-                f"{detail} Sprawdź DEFAULT_FROM_EMAIL / Postfix.",
+                "Konto utworzone. Sprawdź email i kliknij link aktywacyjny.",
             )
-            return render(request, "registration/register.html", {"form": form})
-        messages.success(
-            request,
-            "Konto utworzone. Sprawdź email i kliknij link aktywacyjny.",
-        )
-        return redirect("login")
+            return redirect("login")
 
     return render(request, "registration/register.html", {"form": form})
+
+
+@require_http_methods(["GET", "POST"])
+def resend_verification(request: HttpRequest) -> HttpResponse:
+    from django.contrib.auth import get_user_model
+
+    from users.forms import ResendVerificationForm
+
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+
+    User = get_user_model()
+    initial = {}
+    if request.method == "GET":
+        email = (request.GET.get("email") or "").strip().lower()
+        if email:
+            initial["email"] = email
+
+    form = ResendVerificationForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        email = form.cleaned_data["email"]
+        user = User.objects.filter(email__iexact=email).first()
+        if user is None:
+            messages.error(
+                request,
+                "Nie ma konta z tym adresem email. Zarejestruj się.",
+            )
+        elif user.is_active:
+            messages.info(request, "To konto jest już aktywne. Możesz się zalogować.")
+            return redirect("login")
+        else:
+            try:
+                _send_activation_email(request, user)
+            except Exception as exc:
+                _activation_email_error(request, user, exc)
+                return render(
+                    request,
+                    "registration/resend_verification.html",
+                    {"form": form},
+                )
+            messages.success(
+                request,
+                "Wysłaliśmy ponownie link aktywacyjny. Sprawdź email.",
+            )
+            return redirect("login")
+
+    return render(request, "registration/resend_verification.html", {"form": form})
 
 
 @require_GET

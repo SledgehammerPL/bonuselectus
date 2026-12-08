@@ -25,6 +25,14 @@ def make_email_uid(user) -> str:
     return urlsafe_base64_encode(force_bytes(user.pk))
 
 
+def resend_verification_url(email: str) -> str:
+    from urllib.parse import urlencode
+
+    from django.urls import reverse
+
+    return f"{reverse('resend_verification')}?{urlencode({'email': email})}"
+
+
 def parse_email_uid(uidb64: str) -> int | None:
     try:
         return int(force_str(urlsafe_base64_decode(uidb64)))

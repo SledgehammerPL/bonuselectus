@@ -415,6 +415,114 @@ def _token_response(id_token: str):
     return request
 
 
+class PendingActivationTests(TestCase):
+    email = "oczekuje@example.com"
+    password = "TajneHaslo-99"
+
+    def setUp(self):
+        from users.services.registration import register_user
+
+        self.user = register_user(email=self.email, password=self.password)
+
+    def _resend_url(self, email: str | None = None) -> str:
+        from users.services.registration import resend_verification_url
+
+        return resend_verification_url(email or self.email)
+
+    def test_register_again_redirects_without_error(self):
+        response = self.client.post(
+            reverse("register"),
+            {
+                "email": self.email.upper(),
+                "password1": "InneHaslo-88",
+                "password2": "nie-to-samo",
+            },
+        )
+        self.assertRedirects(response, self._resend_url())
+        self.assertEqual(User.objects.filter(email__iexact=self.email).count(), 1)
+        self.assertFalse(self.user.check_password("InneHaslo-88"))
+
+    def test_register_active_email_still_shows_error(self):
+        self.user.is_active = True
+        self.user.save(update_fields=["is_active"])
+        response = self.client.post(
+            reverse("register"),
+            {
+                "email": self.email,
+                "password1": self.password,
+                "password2": self.password,
+            },
+        )
+        self.assertContains(response, "Konto z tym adresem email już istnieje.")
+
+    def test_login_pending_redirects_without_error(self):
+        response = self.client.post(
+            reverse("login"),
+            {"username": self.email, "password": "zle-haslo"},
+        )
+        self.assertRedirects(response, self._resend_url())
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_login_active_wrong_password_shows_error(self):
+        self.user.is_active = True
+        self.user.save(update_fields=["is_active"])
+        response = self.client.post(
+            reverse("login"),
+            {"username": self.email, "password": "zle-haslo"},
+        )
+        self.assertContains(response, "Nieprawidłowy email lub hasło.")
+
+    def test_resend_page_prefills_email(self):
+        response = self.client.get(self._resend_url())
+        self.assertContains(response, self.email)
+        self.assertContains(response, "Wyślij link ponownie")
+
+    @patch("users.views.send_mail")
+    def test_resend_sends_activation_link(self, send_mail):
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": self.email},
+        )
+        self.assertRedirects(response, f"{reverse('login')}")
+        send_mail.assert_called_once()
+        kwargs = send_mail.call_args.kwargs
+        self.assertEqual(kwargs["recipient_list"], [self.email])
+        self.assertIn("/register/verify/", kwargs["message"])
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_resend_unknown_email_stays_on_page(self):
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": "brak@example.com"},
+        )
+        self.assertContains(response, "Nie ma konta z tym adresem email.")
+
+    def test_resend_active_account_goes_to_login(self):
+        self.user.is_active = True
+        self.user.save(update_fields=["is_active"])
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": self.email},
+        )
+        self.assertRedirects(response, reverse("login"))
+
+    @patch("users.views.send_mail")
+    def test_register_new_account_still_sends_link(self, send_mail):
+        response = self.client.post(
+            reverse("register"),
+            {
+                "email": "nowy@example.com",
+                "password1": self.password,
+                "password2": self.password,
+            },
+        )
+        self.assertRedirects(response, reverse("login"))
+        user = User.objects.get(email="nowy@example.com")
+        self.assertFalse(user.is_active)
+        send_mail.assert_called_once()
+
+
 class GoogleAuthTests(TestCase):
     def test_buttons_hidden_without_credentials(self):
         with self.settings(GOOGLE_CLIENT_ID="", GOOGLE_CLIENT_SECRET=""):

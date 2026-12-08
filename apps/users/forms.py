@@ -56,6 +56,10 @@ class EmailAuthenticationForm(AuthenticationForm):
 
 
 class RegistrationForm(forms.Form):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.unverified_user = None
+
     email = forms.EmailField(
         label="Email",
         max_length=254,
@@ -84,8 +88,11 @@ class RegistrationForm(forms.Form):
 
     def clean_email(self) -> str:
         email = (self.cleaned_data.get("email") or "").strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("Konto z tym adresem email już istnieje.")
+        existing = User.objects.filter(email__iexact=email).first()
+        if existing is not None:
+            if existing.is_active:
+                raise forms.ValidationError("Konto z tym adresem email już istnieje.")
+            self.unverified_user = existing
         return email
 
     def clean(self):
@@ -97,6 +104,23 @@ class RegistrationForm(forms.Form):
         if p1:
             validate_password(p1)
         return cleaned
+
+
+class ResendVerificationForm(forms.Form):
+    email = forms.EmailField(
+        label="Email",
+        max_length=254,
+        widget=forms.EmailInput(
+            attrs={
+                "placeholder": "jan@example.com",
+                "autocomplete": "email",
+                "inputmode": "email",
+            }
+        ),
+    )
+
+    def clean_email(self) -> str:
+        return (self.cleaned_data.get("email") or "").strip().lower()
 
 
 class EmailPasswordResetForm(PasswordResetForm):
