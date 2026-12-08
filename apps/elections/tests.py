@@ -298,6 +298,47 @@ class ResultsCacheTests(TestCase):
         self.assertContains(ready, "Te wyniki uwzględniają wszystkie głosy.")
         self.assertNotContains(ready, "Ten wynik jest aktualnie obliczany.")
 
+    def test_results_page_canonicalizes_query(self):
+        level = TerritorialLevel.objects.get(slug="country")
+        country = TerritorialUnit.objects.create(
+            name="Kraj kanoniczny",
+            slug="results-canonical-kraj",
+            kind=TerritorialUnit.Kind.COUNTRY,
+        )
+        office = Office.objects.create(
+            name="Prezydent kanoniczny",
+            slug="results-canonical-prezydent",
+            results_visibility_level=level,
+        )
+        district = ElectoralDistrict.objects.create(
+            office=office,
+            name="Kraj",
+            slug="prezydent-rp-kraj",
+            seats_count=1,
+        )
+        district.territorial_units.set([country])
+        canonical = f"/results/?country={country.pk}&district={district.slug}"
+        href = (
+            f"https://bonuselectus.org/results/?country={country.pk}"
+            f"&amp;district={district.slug}"
+        )
+
+        page = self.client.get(canonical)
+        self.assertContains(page, f'<link rel="canonical" href="{href}">')
+
+        swapped = self.client.get(
+            f"/results/?district={district.slug}&country={country.pk}"
+        )
+        self.assertRedirects(swapped, canonical, status_code=301)
+
+        missing_district = self.client.get(f"/results/?country={country.pk}")
+        self.assertRedirects(missing_district, canonical, status_code=301)
+
+        empty_params = self.client.get(
+            f"/results/?country={country.pk}&voivodeship=&district={district.slug}"
+        )
+        self.assertRedirects(empty_params, canonical, status_code=301)
+
 
 class VotersWhoVotedTests(TestCase):
     def setUp(self):

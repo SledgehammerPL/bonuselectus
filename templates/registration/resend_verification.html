@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Link aktywacyjny — {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<section class="auth-panel">
+  <p class="eyebrow">Rejestracja</p>
+  <h1 class="auth-brand">Wyślij link <em>ponownie</em></h1>
+  <p class="lede">Konto z tym adresem zostało już założone, ale email z linkiem aktywacyjnym nie został potwierdzony. Wyślemy go jeszcze raz. Hasło zostaje takie, jakie ustawiłeś przy rejestracji.</p>
+
+  <form method="post" class="auth-form" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="flash flash-error">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <label class="field">
+      <span>Email</span>
+      {{ form.email }}
+      {% if form.email.errors %}
+      <span class="field-error">{{ form.email.errors.0 }}</span>
+      {% endif %}
+    </label>
+    <button type="submit" class="btn btn-primary btn-block">Wyślij link ponownie</button>
+  </form>
+  <p class="hint auth-alt"><a href="{% url 'login' %}">← Wróć do logowania</a></p>
+  <p class="hint auth-alt">Inny adres? <a href="{% url 'register' %}">Zarejestruj się</a></p>
+</section>
+{% endblock %}

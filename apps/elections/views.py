@@ -5,6 +5,7 @@ import io
 from datetime import date
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
@@ -48,6 +49,7 @@ from elections.services.results import (
 )
 from geo.models import TerritorialUnit
 from users.forms import EmailAuthenticationForm
+from users.services.registration import resend_verification_url
 
 User = get_user_model()
 
@@ -60,6 +62,12 @@ class ElectionLoginView(LoginView):
     template_name = "registration/login.html"
     redirect_authenticated_user = True
     authentication_form = EmailAuthenticationForm
+
+    def form_invalid(self, form):
+        email = (form.cleaned_data.get("username") or "").strip().lower()
+        if email and User.objects.filter(email__iexact=email, is_active=False).exists():
+            return redirect(resend_verification_url(email))
+        return super().form_invalid(form)
 
 
 class ElectionLogoutView(LogoutView):
@@ -557,6 +565,56 @@ def manifest(request: HttpRequest) -> HttpResponse:
     return render(request, "elections/manifest.html")
 
 
+_RESULTS_QUERY_KEYS = ("country", "voivodeship", "county", "municipality", "district")
+
+
+def _results_canonical_params(
+    *,
+    country: TerritorialUnit | None,
+    voivodeship: TerritorialUnit | None,
+    county: TerritorialUnit | None,
+    municipality: TerritorialUnit | None,
+    district: ElectoralDistrict | None,
+) -> list[tuple[str, str]]:
+    """Stabilna kolejność parametrów widoku wyników — jeden URL na ten sam stan."""
+    params: list[tuple[str, str]] = []
+    if country is not None:
+        params.append(("country", str(country.pk)))
+    if voivodeship is not None:
+        params.append(("voivodeship", str(voivodeship.pk)))
+    if county is not None:
+        params.append(("county", str(county.pk)))
+    if municipality is not None:
+        params.append(("municipality", str(municipality.pk)))
+    if district is not None:
+        params.append(("district", district.slug))
+    return params
+
+
+def _results_query_is_canonical(request: HttpRequest, params: list[tuple[str, str]]) -> bool:
+    allowed = {key for key, _ in params}
+    seen: list[tuple[str, str]] = []
+    for key in request.GET:
+        if key not in _RESULTS_QUERY_KEYS:
+            return False
+        values = request.GET.getlist(key)
+        if len(values) != 1:
+            return False
+        value = values[0].strip()
+        if not value or key not in allowed:
+            return False
+        seen.append((key, value))
+    return seen == params
+
+
+def _results_canonical_url(params: list[tuple[str, str]]) -> tuple[str, str]:
+    query = urlencode(params)
+    path = reverse("results")
+    if query:
+        path = f"{path}?{query}"
+    return path, f"https://{settings.SITE_DOMAIN}{path}"
+
+
 def results(request: HttpRequest) -> HttpResponse:
     """
     Publiczne wyniki Schulzego wg poziomu terytorialnego:
@@ -646,6 +704,21 @@ def results(request: HttpRequest) -> HttpResponse:
     if selected_district is None and len(districts) == 1:
         selected_district = districts[0]
 
+    canonical_params = _results_canonical_params(
+        country=country,
+        voivodeship=voivodeship,
+        county=county,
+        municipality=municipality,
+        district=selected_district,
+    )
+    canonical_path, canonical_url = _results_canonical_url(canonical_params)
+    wants_pairwise = (
+        request.GET.get("download") == "pairwise" and selected_district is not None
+    )
+    if request.method == "GET" and not wants_pairwise:
+        if not _results_query_is_canonical(request, canonical_params):
+            return redirect(canonical_path, permanent=True)
+
     result_payload = None
     result_phase = "empty"
     if selected_district is not None:
@@ -656,7 +729,7 @@ def results(request: HttpRequest) -> HttpResponse:
         else:
             result_phase = "ready"
         result_payload = state.payload
-        if request.GET.get("download") == "pairwise":
+        if wants_pairwise:
             return _pairwise_csv_response(selected_district, result_payload)
 
     ranking_rows = _enrich_result_rows_tooltip(
@@ -734,5 +807,6 @@ def results(request: HttpRequest) -> HttpResponse:
             "pairwise_csv_url": pairwise_csv_url,
             "territory_query": territory_query,
             "user_labels": labels,
+            "canonical_url": canonical_url,
         },
     )
