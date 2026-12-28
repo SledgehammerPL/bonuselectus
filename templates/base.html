@@ -5,6 +5,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
+  {% block robots %}{% endblock %}
+  {% block canonical %}
+  <link rel="canonical" href="{{ canonical_url }}">
+  {% endblock %}
   {% block extra_head %}{% endblock %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +19,7 @@
 <body>
   <div class="page-bg" aria-hidden="true"></div>
   <header class="site-header">
-    <a class="brand" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}">
+    <a class="brand" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'home' %}{% endif %}">
       <img class="brand-mark" src="{% static 'img/logo.png' %}" alt="" width="44" height="44">
       <span class="brand-text">{{ SITE_NAME_LEAD }} <em>{{ SITE_NAME_EMPH }}</em></span>
     </a>

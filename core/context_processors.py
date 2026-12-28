@@ -20,6 +20,7 @@ def site(request):
         "SITE_NAME_LEAD": lead,
         "SITE_NAME_EMPH": emph or lead,
         "SITE_DOMAIN": settings.SITE_DOMAIN,
+        "canonical_url": f"https://{settings.SITE_DOMAIN}{request.path}",
         "GOOGLE_LOGIN_ENABLED": bool(
             settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET
         ),

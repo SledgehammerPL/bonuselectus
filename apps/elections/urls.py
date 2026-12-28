@@ -18,6 +18,6 @@ urlpatterns = [
         views.request_candidate,
         name="request_candidate",
     ),
-    path("manifest/", views.manifest, name="manifest"),
+    path("manifest/", views.manifest_redirect, name="manifest"),
     path("results/", views.results, name="results"),
 ]

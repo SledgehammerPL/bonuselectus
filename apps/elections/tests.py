@@ -3,7 +3,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from elections.admin import CandidacyBlockForm
@@ -338,6 +338,74 @@ class ResultsCacheTests(TestCase):
             f"/results/?country={country.pk}&voivodeship=&district={district.slug}"
         )
         self.assertRedirects(empty_params, canonical, status_code=301)
+
+        download = self.client.get(f"{canonical}&download=pairwise")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download["Content-Type"], "text/csv; charset=utf-8")
+        self.assertEqual(download["X-Robots-Tag"], "noindex, nofollow")
+        self.assertEqual(
+            download["Link"],
+            f'<https://bonuselectus.org{canonical}>; rel="canonical"',
+        )
+
+        messy_download = self.client.get(
+            f"/results/?download=pairwise&district={district.slug}&country={country.pk}"
+        )
+        self.assertRedirects(
+            messy_download, f"{canonical}&download=pairwise", status_code=301
+        )
+
+
+class PublicSeoTests(TestCase):
+    def test_home_is_public_manifest_with_canonical(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Manifest")
+        self.assertContains(
+            page, '<link rel="canonical" href="https://bonuselectus.org/">'
+        )
+
+        old_manifest = self.client.get("/manifest/")
+        self.assertRedirects(old_manifest, "/", status_code=301)
+
+    def test_login_declares_canonical_and_noindex(self):
+        page = self.client.get("/login/?next=/dashboard/")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(
+            page, '<link rel="canonical" href="https://bonuselectus.org/login/">'
+        )
+        self.assertContains(page, '<meta name="robots" content="noindex,follow">')
+        self.assertEqual(page.content.decode().count('rel="canonical"'), 1)
+
+    def test_robots_and_sitemap(self):
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.status_code, 200)
+        self.assertContains(robots, "Sitemap: https://bonuselectus.org/sitemap.xml")
+        self.assertContains(robots, "Disallow: /dashboard/")
+
+        sitemap = self.client.get("/sitemap.xml")
+        self.assertEqual(sitemap.status_code, 200)
+        self.assertContains(sitemap, "<loc>https://bonuselectus.org/</loc>")
+
+    @override_settings(
+        DEBUG=False,
+        ALLOWED_HOSTS=["bonuselectus.org", "www.bonuselectus.org", "testserver"],
+    )
+    def test_www_and_http_redirect_to_canonical_host(self):
+        www = self.client.get(
+            "/login/?next=/dashboard/",
+            HTTP_HOST="www.bonuselectus.org",
+            secure=True,
+        )
+        self.assertEqual(www.status_code, 301)
+        self.assertEqual(
+            www["Location"],
+            "https://bonuselectus.org/login/?next=/dashboard/",
+        )
+
+        http = self.client.get("/", HTTP_HOST="bonuselectus.org")
+        self.assertEqual(http.status_code, 301)
+        self.assertEqual(http["Location"], "https://bonuselectus.org/")
 
 
 class VotersWhoVotedTests(TestCase):

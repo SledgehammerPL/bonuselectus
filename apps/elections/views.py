@@ -63,6 +63,11 @@ class ElectionLoginView(LoginView):
     redirect_authenticated_user = True
     authentication_form = EmailAuthenticationForm
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["canonical_url"] = f"https://{settings.SITE_DOMAIN}{reverse('login')}"
+        return context
+
     def form_invalid(self, form):
         email = (form.cleaned_data.get("username") or "").strip().lower()
         if email and User.objects.filter(email__iexact=email, is_active=False).exists():
@@ -530,7 +535,12 @@ def _enrich_result_rows_tooltip(rows: list) -> list:
     return rows
 
 
-def _pairwise_csv_response(district: ElectoralDistrict, result_payload: dict | None) -> HttpResponse:
+def _pairwise_csv_response(
+    district: ElectoralDistrict,
+    result_payload: dict | None,
+    *,
+    canonical_url: str,
+) -> HttpResponse:
     """CSV macierzy d[A,B]: wiersze = A, kolumny = B, przekątna pusta."""
     payload = result_payload or {}
     pairwise = (payload.get("schulze") or {}).get("pairwise") or {}
@@ -557,12 +567,23 @@ def _pairwise_csv_response(district: ElectoralDistrict, result_payload: dict | N
     response = HttpResponse(content, content_type="text/csv; charset=utf-8")
     filename = f"pairwise-{district.slug}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["Link"] = f'<{canonical_url}>; rel="canonical"'
     return response
 
 
 def manifest(request: HttpRequest) -> HttpResponse:
     """Publiczny manifest: po co jest strona i skąd nazwa."""
-    return render(request, "elections/manifest.html")
+    return render(
+        request,
+        "elections/manifest.html",
+        {"canonical_url": f"https://{settings.SITE_DOMAIN}/"},
+    )
+
+
+def manifest_redirect(request: HttpRequest) -> HttpResponse:
+    """Stary URL manifestu — jeden kanoniczny adres strony głównej."""
+    return redirect("home", permanent=True)
 
 
 _RESULTS_QUERY_KEYS = ("country", "voivodeship", "county", "municipality", "district")
@@ -591,11 +612,18 @@ def _results_canonical_params(
     return params
 
 
-def _results_query_is_canonical(request: HttpRequest, params: list[tuple[str, str]]) -> bool:
+def _results_query_is_canonical(
+    request: HttpRequest,
+    params: list[tuple[str, str]],
+    *,
+    extra_keys: tuple[str, ...] = (),
+) -> bool:
     allowed = {key for key, _ in params}
+    allowed.update(extra_keys)
+    known_keys = set(_RESULTS_QUERY_KEYS) | set(extra_keys)
     seen: list[tuple[str, str]] = []
     for key in request.GET:
-        if key not in _RESULTS_QUERY_KEYS:
+        if key not in known_keys:
             return False
         values = request.GET.getlist(key)
         if len(values) != 1:
@@ -715,8 +743,15 @@ def results(request: HttpRequest) -> HttpResponse:
     wants_pairwise = (
         request.GET.get("download") == "pairwise" and selected_district is not None
     )
-    if request.method == "GET" and not wants_pairwise:
-        if not _results_query_is_canonical(request, canonical_params):
+    if request.method in {"GET", "HEAD"}:
+        if wants_pairwise:
+            download_params = [*canonical_params, ("download", "pairwise")]
+            if not _results_query_is_canonical(
+                request, download_params, extra_keys=("download",)
+            ):
+                query = urlencode(download_params)
+                return redirect(f"{reverse('results')}?{query}", permanent=True)
+        elif not _results_query_is_canonical(request, canonical_params):
             return redirect(canonical_path, permanent=True)
 
     result_payload = None
@@ -730,7 +765,11 @@ def results(request: HttpRequest) -> HttpResponse:
             result_phase = "ready"
         result_payload = state.payload
         if wants_pairwise:
-            return _pairwise_csv_response(selected_district, result_payload)
+            return _pairwise_csv_response(
+                selected_district,
+                result_payload,
+                canonical_url=canonical_url,
+            )
 
     ranking_rows = _enrich_result_rows_tooltip(
         (result_payload or {}).get("ranking") or []
