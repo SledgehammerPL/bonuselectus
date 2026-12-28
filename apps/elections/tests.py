@@ -455,6 +455,13 @@ class PublicSeoTests(TestCase):
         self.assertEqual(sitemap.status_code, 200)
         self.assertContains(sitemap, "<loc>https://bonuselectus.org/</loc>")
 
+    def test_django_site_uses_public_domain(self):
+        from django.contrib.sites.models import Site
+
+        site = Site.objects.get_current()
+        self.assertEqual(site.domain, "bonuselectus.org")
+        self.assertEqual(site.name, "Bonus Electus")
+
     @override_settings(
         DEBUG=False,
         ALLOWED_HOSTS=["bonuselectus.org", "www.bonuselectus.org", "testserver"],

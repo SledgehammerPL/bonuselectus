@@ -145,6 +145,13 @@ class EmailPasswordResetForm(PasswordResetForm):
         active_users = User.objects.filter(email__iexact=email, is_active=True)
         return (u for u in active_users if u.has_usable_password())
 
+    def save(self, domain_override=None, **kwargs):
+        from django.conf import settings
+
+        if domain_override is None:
+            domain_override = settings.SITE_DOMAIN
+        return super().save(domain_override=domain_override, **kwargs)
+
     def send_mail(
         self,
         subject_template_name,

@@ -680,3 +680,43 @@ class GoogleAuthTests(TestCase):
         self.assertEqual(response.status_code, 302, response.content[:500])
         state = parse_qs(urlparse(response["Location"]).query)["state"][0]
         return state
+
+
+class PasswordResetDomainTests(TestCase):
+    def test_reset_email_uses_bonuselectus_domain(self):
+        from users.forms import EmailPasswordResetForm
+        from users.services.accounts import ensure_user
+
+        h = _make_hierarchy("prd")
+        station = _make_station("PRD-1", h["precinct"])
+        user = ensure_user(
+            email="reset@bonuselectus.test",
+            password="TajneHaslo-99",
+            first_name="Jan",
+            last_name="Reset",
+            birth_date=date(1988, 4, 4),
+            territorial_unit=station.precinct,
+            is_approved=True,
+        )
+        captured: dict = {}
+
+        def fake_send_mail(
+            form,
+            subject_template_name,
+            email_template_name,
+            context,
+            from_email,
+            to_email,
+            html_email_template_name=None,
+        ):
+            captured.update(context)
+
+        with patch.object(EmailPasswordResetForm, "send_mail", fake_send_mail):
+            response = self.client.post(
+                reverse("password_reset"),
+                {"email": user.email},
+            )
+        self.assertRedirects(response, reverse("password_reset_done"))
+        self.assertEqual(captured.get("domain"), "bonuselectus.org")
+        self.assertEqual(captured.get("site_name"), "Bonus Electus")
+        self.assertNotIn("example.com", str(captured.get("domain")))
