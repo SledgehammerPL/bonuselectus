@@ -356,6 +356,74 @@ class ResultsCacheTests(TestCase):
         )
 
 
+class ResultsDistrictPickerTests(TestCase):
+    def setUp(self):
+        country_level = TerritorialLevel.objects.get(slug="country")
+        voi_level = TerritorialLevel.objects.get(slug="voivodeship")
+        self.country = TerritorialUnit.objects.create(
+            name="Polska picker",
+            slug="results-picker-polska",
+            kind=TerritorialUnit.Kind.COUNTRY,
+        )
+        self.voivodeship = TerritorialUnit.objects.create(
+            name="Śląskie picker",
+            slug="results-picker-slask",
+            kind=TerritorialUnit.Kind.VOIVODESHIP,
+            parent=self.country,
+        )
+        president = Office.objects.create(
+            name="Prezydent picker",
+            slug="results-picker-prezydent",
+            results_visibility_level=country_level,
+        )
+        sejm = Office.objects.create(
+            name="Sejm picker",
+            slug="results-picker-sejm",
+            results_visibility_level=voi_level,
+        )
+        self.country_district = ElectoralDistrict.objects.create(
+            office=president,
+            name="Kraj",
+            slug="results-picker-prezydent-kraj",
+            seats_count=1,
+        )
+        self.country_district.territorial_units.set([self.country])
+        self.sejm_a = ElectoralDistrict.objects.create(
+            office=sejm,
+            name="Okręg A",
+            slug="results-picker-sejm-a",
+            seats_count=3,
+        )
+        self.sejm_b = ElectoralDistrict.objects.create(
+            office=sejm,
+            name="Okręg B",
+            slug="results-picker-sejm-b",
+            seats_count=4,
+        )
+        self.sejm_a.territorial_units.set([self.voivodeship])
+        self.sejm_b.territorial_units.set([self.voivodeship])
+
+    def test_multiple_districts_show_tiles_instead_of_sidebar(self):
+        url = (
+            f"/results/?country={self.country.pk}"
+            f"&voivodeship={self.voivodeship.pk}"
+        )
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Wybierz wybory")
+        self.assertContains(page, 'class="results-tile"')
+        self.assertContains(page, "Okręg A")
+        self.assertContains(page, "Okręg B")
+        self.assertNotContains(page, "results-district-nav")
+        self.assertNotContains(page, "Wybierz okręg, aby zobaczyć wynik Schulzego.")
+
+        chosen = self.client.get(f"{url}&district={self.sejm_a.slug}")
+        self.assertEqual(chosen.status_code, 200)
+        self.assertContains(chosen, "results-district-nav")
+        self.assertContains(chosen, "Okręg A")
+        self.assertNotContains(chosen, 'class="results-tile"')
+
+
 class PublicSeoTests(TestCase):
     def test_home_is_public_manifest_with_canonical(self):
         page = self.client.get("/")

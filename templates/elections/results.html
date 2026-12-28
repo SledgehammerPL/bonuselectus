@@ -66,16 +66,15 @@
     </p>
     {% endif %}
 
+    {% if selected_district %}
     <h2 class="results-nav-title results-nav-districts">Okręgi</h2>
-    {% if district_groups %}
     <label class="field results-district-picker">
       <span>Okręg</span>
       <select id="results-district-picker">
-        <option value="">— wybierz okręg —</option>
         {% for group in district_groups %}
         <optgroup label="{{ group.office.name }}">
           {% for d in group.districts %}
-          <option value="?{{ territory_query }}&district={{ d.slug }}" {% if selected_district and selected_district.pk == d.pk %}selected{% endif %}>
+          <option value="?{{ territory_query }}&district={{ d.slug }}" {% if selected_district.pk == d.pk %}selected{% endif %}>
             {{ d.name }} · {{ d.seats_count }} mand.{% if d.result_status == "computing" %} · obliczanie{% endif %}
           </option>
           {% endfor %}
@@ -89,7 +88,7 @@
         <p class="results-office-name">{{ group.office.name }}</p>
         <ul class="results-district-sublist">
           {% for d in group.districts %}
-          <li class="office-row {% if selected_district and selected_district.pk == d.pk %}is-active{% endif %}">
+          <li class="office-row {% if selected_district.pk == d.pk %}is-active{% endif %}">
             <div class="office-meta">
               <h3>{{ d.name }}</h3>
               <p class="office-scope">
@@ -99,9 +98,9 @@
                 {% endif %}
               </p>
             </div>
-            <a class="btn {% if selected_district and selected_district.pk == d.pk %}btn-primary{% else %}btn-secondary{% endif %}"
+            <a class="btn {% if selected_district.pk == d.pk %}btn-primary{% else %}btn-secondary{% endif %}"
                href="?{{ territory_query }}&district={{ d.slug }}">
-              {% if selected_district and selected_district.pk == d.pk %}Wybrane{% else %}Wynik{% endif %}
+              {% if selected_district.pk == d.pk %}Wybrane{% else %}Wynik{% endif %}
             </a>
           </li>
           {% endfor %}
@@ -109,7 +108,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}
+    {% elif not districts %}
     <p class="empty">Brak okręgów na tym poziomie dla wybranego terytorium.</p>
     {% endif %}
   </aside>
@@ -225,7 +224,32 @@
       {% endif %}
     </section>
     {% elif districts %}
-    <p class="empty">Wybierz okręg, aby zobaczyć wynik Schulzego.</p>
+    <section class="results-pick">
+      <header class="section-head">
+        <h2>Wybierz wybory</h2>
+        <p>Na tym poziomie jest kilka okręgów. Wskaż kartę, aby zobaczyć wynik Schulzego.</p>
+      </header>
+      {% for group in district_groups %}
+      <div class="results-pick-group">
+        <h3 class="results-pick-office">{{ group.office.name }}</h3>
+        <ul class="results-tile-grid">
+          {% for d in group.districts %}
+          <li>
+            <a class="results-tile" href="?{{ territory_query }}&district={{ d.slug }}">
+              <span class="results-tile-name">{{ d.name }}</span>
+              <span class="results-tile-meta">
+                {{ d.seats_count }} mand.
+                {% if d.result_status == "computing" %}
+                <span class="status status-pending">obliczanie</span>
+                {% endif %}
+              </span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </section>
     {% else %}
     <p class="empty">Ustaw terytorium — pojawią się okręgi na tym poziomie.</p>
     {% endif %}
